@@ -1,0 +1,35 @@
+menu "Harp Core"
+
+  choice HARP_TRANSPORT
+    prompt "Serial transport backend"
+    default HARP_TRANSPORT_USB if IDF_TARGET_ESP32S3 || IDF_TARGET_ESP32S2
+    default HARP_TRANSPORT_UART
+
+    config HARP_TRANSPORT_USB
+      bool "Native USB CDC (ESP32-S2/S3 only)"
+      depends on IDF_TARGET_ESP32S3 || IDF_TARGET_ESP32S2
+
+    config HARP_TRANSPORT_UART
+      bool "UART bridge (all targets)"
+  endchoice
+
+  if HARP_TRANSPORT_UART
+    config HARP_UART_PORT
+      int "UART port number for Harp serial transport"
+      default 0
+      range 0 2
+
+    config HARP_UART_TX_PIN
+      int "UART TX GPIO number"
+      default 1
+
+    config HARP_UART_RX_PIN
+      int "UART RX GPIO number"
+      default 3
+
+    config HARP_UART_BAUD
+      int "UART baud rate"
+      default 921600
+  endif
+
+endmenu

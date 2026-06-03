@@ -1,7 +1,12 @@
 #include <harp_core.h>
 #include <network_manager.h>
+#ifdef CONFIG_HARP_TRANSPORT_USB
 #include <tinyusb.h>
 #include <tinyusb_default_config.h>
+#endif
+#ifdef CONFIG_HARP_TRANSPORT_UART
+#include <transport/uart/uart_bridge.h>
+#endif
 
 #include <algorithm>
 #include <esp_log.h>
@@ -80,11 +85,15 @@ HarpCore::HarpCore(uint16_t who_am_i,
     set_net_clear_fn(&net_disconnect_from_core);
     set_tcp_write_fn(&NetworkManager::tcp_write);
 
+#ifdef CONFIG_HARP_TRANSPORT_USB
     // Install TinyUSB via esp_tinyusb wrapper so RHPORT/device config is set
     // by ESP-IDF before the TinyUSB task starts.
     tinyusb_config_t tusb_cfg = TINYUSB_DEFAULT_CONFIG();
     ESP_ERROR_CHECK(tinyusb_driver_install(&tusb_cfg));
     ESP_LOGD(kHarpCoreLogTag, "tinyusb_driver_install done");
+#elif defined(CONFIG_HARP_TRANSPORT_UART)
+    UartBridge::install();
+#endif
 
     // Populate Harp Core R_UID with serial low bytes and ESP32 base MAC.
     uint8_t mac[6];
@@ -203,9 +212,15 @@ void HarpCore::process_cdc_input()
         &cdc_rx_index_,
         TransportSource::Cdc,
         [](uint8_t* data, size_t len) -> int {
+#ifdef CONFIG_HARP_TRANSPORT_USB
             if (!tud_cdc_available())
                 return 0;
             return static_cast<int>(tud_cdc_read(data, len));
+#elif defined(CONFIG_HARP_TRANSPORT_UART)
+            return UartBridge::read(data, len);
+#else
+            return 0;
+#endif
         },
         "CDC");
 }
@@ -370,7 +385,13 @@ void HarpCore::update_state(bool force, op_mode_t forced_next_state)
 {
     uint64_t harp_time_us = harp_time_us_64();
     uint32_t time_us = harp_to_system_us_32(harp_time_us);
+#ifdef CONFIG_HARP_TRANSPORT_USB
     const bool usb_connected = tud_cdc_connected();
+#elif defined(CONFIG_HARP_TRANSPORT_UART)
+    const bool usb_connected = UartBridge::connected();
+#else
+    const bool usb_connected = false;
+#endif
     const bool tcp_connected = NetworkManager::is_tcp_connected();
     const bool host_connected = usb_connected || tcp_connected;
     bool is_synced = self->is_synced();
@@ -454,11 +475,10 @@ void HarpCore::send_harp_reply(msg_type_t reply_type, uint8_t reg_name,
         return;
 
     ESP_LOGD(kHarpCoreLogTag,
-             "TX reply type=%u addr=%u bytes=%u cdc_connected=%u",
+             "TX reply type=%u addr=%u bytes=%u",
              (unsigned)reply_type,
              (unsigned)reg_name,
-             (unsigned)num_bytes,
-             (unsigned)tud_cdc_connected());
+             (unsigned)num_bytes);
     uint8_t raw_length = num_bytes + 10;
     uint8_t checksum = 0;
     uint8_t packet_buf[MAX_PACKET_SIZE] = {0};
@@ -496,8 +516,13 @@ void HarpCore::send_harp_reply(msg_type_t reply_type, uint8_t reg_name,
         uint8_t& byte = *(((uint8_t*)(&header))+i);
         checksum += byte;
         packet_buf[packet_len++] = byte;
-        if (route_cdc)
+        if (route_cdc) {
+    #ifdef CONFIG_HARP_TRANSPORT_USB
             tud_cdc_write_char(byte);
+    #elif defined(CONFIG_HARP_TRANSPORT_UART)
+            UartBridge::write_byte(byte);
+    #endif
+        }
     }
     self->set_timestamp_regs(harp_time_us);
     for (uint8_t i = 0; i < sizeof(self->regs.R_TIMESTAMP_SECOND); ++i)
@@ -505,30 +530,50 @@ void HarpCore::send_harp_reply(msg_type_t reply_type, uint8_t reg_name,
         uint8_t& byte = *(((uint8_t*)(&self->regs.R_TIMESTAMP_SECOND)) + i);
         checksum += byte;
         packet_buf[packet_len++] = byte;
-        if (route_cdc)
+        if (route_cdc) {
+    #ifdef CONFIG_HARP_TRANSPORT_USB
             tud_cdc_write_char(byte);
+    #elif defined(CONFIG_HARP_TRANSPORT_UART)
+            UartBridge::write_byte(byte);
+    #endif
+        }
     }
     for (uint8_t i = 0; i < sizeof(self->regs.R_TIMESTAMP_MICRO); ++i)
     {
         uint8_t& byte = *(((uint8_t*)(&self->regs.R_TIMESTAMP_MICRO)) + i);
         checksum += byte;
         packet_buf[packet_len++] = byte;
-        if (route_cdc)
+        if (route_cdc) {
+    #ifdef CONFIG_HARP_TRANSPORT_USB
             tud_cdc_write_char(byte);
+    #elif defined(CONFIG_HARP_TRANSPORT_UART)
+            UartBridge::write_byte(byte);
+    #endif
+        }
     }
     for (uint8_t i = 0; i < num_bytes; ++i)
     {
         const volatile uint8_t& byte = *(data + i);
         checksum += byte;
         packet_buf[packet_len++] = byte;
-        if (route_cdc)
+        if (route_cdc) {
+    #ifdef CONFIG_HARP_TRANSPORT_USB
             tud_cdc_write_char(byte);
+    #elif defined(CONFIG_HARP_TRANSPORT_UART)
+            UartBridge::write_byte(byte);
+    #endif
+        }
     }
     packet_buf[packet_len++] = checksum;
     if (route_cdc)
     {
+#ifdef CONFIG_HARP_TRANSPORT_USB
         tud_cdc_write_char(checksum);
         tud_cdc_write_flush();
+#elif defined(CONFIG_HARP_TRANSPORT_UART)
+        UartBridge::write_byte(checksum);
+        UartBridge::flush();
+#endif
     }
     // On ESP32-S3 TinyUSB runs in its own background task; tud_task() must
     // NOT be called here (would assert / deadlock inside the FreeRTOS task).

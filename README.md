@@ -74,7 +74,7 @@ Implementation notes:
 * `src/harp_core.cpp` implements message parsing, register access, heartbeat handling, and reply generation.
 * `src/network_manager.cpp` implements Wi-Fi event handling, TCP connect/reconnect, and status propagation via `R_NET_CONFIG`.
 * `src/harp_synchronizer.cpp` listens on a UART RX pin and updates Harp time from external sync packets.
-* `src/usb_descriptors.c` defines the TinyUSB CDC descriptors used for the Harp device channel.
+* `src/transport/usb_descriptors.c` defines the TinyUSB CDC descriptors used for the Harp device channel.
 ## Using This Project
 
 The simplest way to work with this project is to use the dev app under `examples/minimal_platformio`, then talk to it with the Python Harp client over the Harp CDC COM port.

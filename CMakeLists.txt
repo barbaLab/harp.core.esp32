@@ -1,23 +1,43 @@
+cmake_minimum_required(VERSION 3.16)
+
+set(HARP_SRCS
+    src/core_registers.cpp
+    src/harp_core.cpp
+    src/harp_synchronizer.cpp
+    src/network_manager.cpp
+)
+
+set(HARP_REQUIRES
+    esp_driver_uart
+    esp_timer
+    esp_system
+    esp_event
+    esp_netif
+    esp_wifi
+    lwip
+    nvs_flash
+    efuse
+    driver
+)
+
+set(HARP_INCLUDE_DIRS "include")
+
+if(CONFIG_HARP_TRANSPORT_USB)
+    list(APPEND HARP_SRCS
+        src/transport/usb_descriptors.c)
+    list(APPEND HARP_REQUIRES esp_tinyusb)
+    list(APPEND HARP_INCLUDE_DIRS "include/transport/usb")
+endif()
+
+if(CONFIG_HARP_TRANSPORT_UART)
+    list(APPEND HARP_SRCS src/transport/uart_bridge.cpp)
+    list(APPEND HARP_INCLUDE_DIRS "include/transport/uart")
+endif()
+
 idf_component_register(
-    SRCS
-        src/core_registers.cpp
-        src/harp_core.cpp
-        src/harp_synchronizer.cpp
-        src/network_manager.cpp
-        src/usb_descriptors.c
-    INCLUDE_DIRS
-        "include"
-    REQUIRES
-        esp_driver_uart        # uart_driver_install, uart_param_config, etc.
-        esp_timer     # esp_timer_get_time()
-        esp_system    # esp_restart(), esp_efuse_mac_get_default()
-        esp_event
-        esp_netif
-        esp_wifi
-        lwip
-        nvs_flash
-        efuse
-        esp_tinyusb   # TinyUSB stack (espressif/esp_tinyusb managed component)
+    SRCS          ${HARP_SRCS}
+    INCLUDE_DIRS  ${HARP_INCLUDE_DIRS}
+    REQUIRES      ${HARP_REQUIRES}
 )
 
 # # ESP-IDF adds -Wno-old-style-declaration (C-only) to all compile units including
@@ -27,7 +47,7 @@ target_compile_options(${COMPONENT_LIB} PRIVATE
     $<$<COMPILE_LANGUAGE:CXX>:-Wno-error>
 )
 set_source_files_properties(
-    "src/usb_descriptors.c"
+    "src/transport/usb_descriptors.c"
     PROPERTIES
         COMPILE_FLAGS "-Wno-error"
 )
