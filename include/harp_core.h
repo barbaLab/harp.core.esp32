@@ -34,11 +34,9 @@ using enum reg_type_t;
 protected:
     HarpCore(uint16_t who_am_i,
              uint8_t hw_version_major, uint8_t hw_version_minor,
-             uint8_t assembly_version,
              uint8_t fw_version_major, uint8_t fw_version_minor,
-             uint16_t serial_number, const char name[],
-             const uint8_t tag[]);
-    [[deprecated("harp_version_major/minor are ignored; protocol version is compile-time fixed")]]
+             const char name[], const uint8_t tag[]);
+    [[deprecated("harp_version_major/minor, assembly version and serial number are ignored; protocol version is compile-time fixed while the rest is deprecated legacy info")]]
     HarpCore(uint16_t who_am_i,
              uint8_t hw_version_major, uint8_t hw_version_minor,
              uint8_t assembly_version,
@@ -56,11 +54,9 @@ public:
 
     static HarpCore& init(uint16_t who_am_i,
                           uint8_t hw_version_major, uint8_t hw_version_minor,
-                          uint8_t assembly_version,
                           uint8_t fw_version_major, uint8_t fw_version_minor,
-                          uint16_t serial_number, const char name[],
-                          const uint8_t tag[]);
-    [[deprecated("harp_version_major/minor are ignored; protocol version is compile-time fixed")]]
+                          const char name[], const uint8_t tag[]);
+    [[deprecated("harp_version_major/minor, assembly version and serial number are ignored; protocol version is compile-time fixed while the rest is deprecated legacy info")]]
     static HarpCore& init(uint16_t who_am_i,
                           uint8_t hw_version_major, uint8_t hw_version_minor,
                           uint8_t assembly_version,

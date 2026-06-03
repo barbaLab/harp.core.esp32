@@ -24,15 +24,12 @@ void net_disconnect_from_core()
 
 HarpCore& HarpCore::init(uint16_t who_am_i,
                          uint8_t hw_version_major, uint8_t hw_version_minor,
-                         uint8_t assembly_version,
                          uint8_t fw_version_major, uint8_t fw_version_minor,
-                         uint16_t serial_number, const char name[],
-                         const uint8_t tag[])
+                         const char name[], const uint8_t tag[])
 {
     // Create the singleton instance using the private constructor.
     static HarpCore core(who_am_i, hw_version_major, hw_version_minor,
-                         assembly_version,
-                         fw_version_major, fw_version_minor, serial_number,
+                         fw_version_major, fw_version_minor,
                          name, tag);
     return core;
 }
@@ -47,11 +44,12 @@ HarpCore& HarpCore::init(uint16_t who_am_i,
 {
     (void)harp_version_major;
     (void)harp_version_minor;
+    (void)assembly_version;
+    (void)serial_number;
     return init(who_am_i,
                 hw_version_major, hw_version_minor,
-                assembly_version,
                 fw_version_major, fw_version_minor,
-                serial_number, name, tag);
+                name, tag);
 }
 
 HarpCore::HarpCore(uint16_t who_am_i,
