@@ -499,14 +499,28 @@ void tcp_write(const uint8_t* data, size_t len)
     if (fd < 0 || data == nullptr || len == 0)
         return;
 
-    int written = lwip_send(fd, data, len, 0);
-    if (written < 0) {
-        ESP_LOGW(kNetMgrLogTag, "tcp_write failed: errno %d", errno);
+    size_t total_written = 0;
+    while (total_written < len) {
+        int written = lwip_send(fd,
+                                data + total_written,
+                                len - total_written,
+                                0);
+        if (written > 0) {
+            total_written += static_cast<size_t>(written);
+            continue;
+        }
+
+        ESP_LOGW(kNetMgrLogTag,
+                 "tcp_write failed: errno %d sent=%u/%u",
+                 errno,
+                 static_cast<unsigned>(total_written),
+                 static_cast<unsigned>(len));
         int old_fd = s_tcp_sock.exchange(-1);
         if (old_fd >= 0)
             lwip_close(old_fd);
         s_tcp_connected = false;
         schedule_tcp_reconnect("tcp_write failed");
+        return;
     }
 }
 

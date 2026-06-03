@@ -191,7 +191,9 @@ void HarpCore::process_tcp_input()
         tcp_rx_buffer_,
         &tcp_rx_index_,
         TransportSource::Tcp,
-        [](uint8_t* data, size_t len) -> int { return NetworkManager::tcp_read(data, len); },
+        [](uint8_t* data, size_t len) -> int {
+             return NetworkManager::tcp_read(data, len); 
+            },
         "TCP");
 }
 
@@ -221,6 +223,13 @@ void HarpCore::process_transport_input(uint8_t* buffer, size_t* buffer_index,
         *buffer_index = 0;
 
     size_t max_bytes_to_read = MAX_PACKET_SIZE - *buffer_index;
+    // For stream transports (especially TCP), avoid over-reading when we
+    // don't yet know the payload size. First, complete only the fixed header.
+    if (*buffer_index < sizeof(msg_header_t))
+    {
+        max_bytes_to_read = std::min(max_bytes_to_read,
+                                     sizeof(msg_header_t) - *buffer_index);
+    }
     if (*buffer_index >= sizeof(msg_header_t))
     {
         msg_header_t& header = *((msg_header_t*)(buffer));
