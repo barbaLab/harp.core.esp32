@@ -1,5 +1,6 @@
+#include "sdkconfig.h"
 #ifdef CONFIG_HARP_TRANSPORT_UART
-#include <transport/uart_bridge.h>
+#include <transport/uart/uart_bridge.h>
 #include <driver/uart.h>
 #include <esp_log.h>
 

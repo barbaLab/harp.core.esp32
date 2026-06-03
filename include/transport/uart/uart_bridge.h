@@ -1,4 +1,5 @@
 #pragma once
+#include "sdkconfig.h"
 #ifdef CONFIG_HARP_TRANSPORT_UART
 
 #include <stdint.h>

@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 
 set(HARP_SRCS
     src/core_registers.cpp
+    src/harp_c_app.cpp
     src/harp_core.cpp
     src/harp_synchronizer.cpp
     src/network_manager.cpp
