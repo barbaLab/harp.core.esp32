@@ -2498,11 +2498,8 @@ CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 # CONFIG_LOG_DEFAULT_LEVEL_VERBOSE is not set
 # default:
 CONFIG_LOG_DEFAULT_LEVEL=3
-# default:
 CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
-# default:
 # CONFIG_LOG_MAXIMUM_LEVEL_DEBUG is not set
-# default:
 # CONFIG_LOG_MAXIMUM_LEVEL_VERBOSE is not set
 # default:
 CONFIG_LOG_MAXIMUM_LEVEL=3
@@ -3592,6 +3589,15 @@ CONFIG_WL_SECTOR_SIZE_4096=y
 # default:
 CONFIG_WL_SECTOR_SIZE=4096
 # end of Wear Levelling
+
+#
+# Harp Core
+#
+# default:
+CONFIG_HARP_TRANSPORT_USB=y
+# default:
+# CONFIG_HARP_TRANSPORT_UART is not set
+# end of Harp Core
 
 #
 # TinyUSB Stack

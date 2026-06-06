@@ -273,6 +273,8 @@ private:
                                  TransportSource source,
                                  int (*read_fn)(uint8_t*, size_t),
                                  const char* transport_name);
+    bool try_resync_invalid_header(uint8_t* buffer, size_t* buffer_index,
+                                   const char* transport_name);
     static inline bool is_core_extension_address(uint8_t address)
     {
         return address >= CORE_EXTENSION_REG_START

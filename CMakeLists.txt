@@ -6,6 +6,7 @@ set(HARP_SRCS
     src/harp_core.cpp
     src/harp_synchronizer.cpp
     src/network_manager.cpp
+    src/bt_log_bridge.c
 )
 
 set(HARP_REQUIRES
@@ -15,10 +16,12 @@ set(HARP_REQUIRES
     esp_event
     esp_netif
     esp_wifi
+    esp_ringbuf
     lwip
     nvs_flash
     efuse
     driver
+    bt
 )
 
 set(HARP_INCLUDE_DIRS "include")

@@ -16,10 +16,7 @@ Registers::Registers(uint16_t who_am_i,
        .R_FW_VERSION_L = fw_version_minor,
        .R_TIMESTAMP_SECOND = 0,
        .R_TIMESTAMP_MICRO = 0,
-       .R_OPERATION_CTRL = uint8_t(OP_CTRL_ALIVE_EN_MASK |
-                                   OP_CTRL_OPLED_EN_MASK |
-                                   OP_CTRL_VISUAL_EN_MASK |
-                                   OP_CTRL_HEARTBEAT_EN_MASK),
+       .R_OPERATION_CTRL = uint8_t(0),
        .R_RESET_DEV = 0,
        .R_DEVICE_NAME = {0},
        .R_SERIAL_NUMBER = serial_number,

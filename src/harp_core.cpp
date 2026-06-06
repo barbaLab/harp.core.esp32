@@ -9,6 +9,7 @@
 #endif
 
 #include <algorithm>
+#include <cstring>
 #include <esp_log.h>
 
 static const char* kHarpCoreLogTag = "HarpCore";
@@ -93,6 +94,7 @@ HarpCore::HarpCore(uint16_t who_am_i,
     ESP_LOGD(kHarpCoreLogTag, "tinyusb_driver_install done");
 #elif defined(CONFIG_HARP_TRANSPORT_UART)
     UartBridge::install();
+    ESP_LOGD(kHarpCoreLogTag, "UartBridge::install done");
 #endif
 
     // Populate Harp Core R_UID with serial low bytes and ESP32 base MAC.
@@ -225,6 +227,43 @@ void HarpCore::process_cdc_input()
         "CDC");
 }
 
+bool HarpCore::try_resync_invalid_header(uint8_t* buffer, size_t* buffer_index,
+                                         const char* transport_name)
+{
+    if (*buffer_index < sizeof(msg_header_t))
+        return false;
+
+    msg_header_t& header = *((msg_header_t*)(buffer));
+    const bool valid_type =
+        header.type == READ ||
+        header.type == WRITE ||
+        header.type == EVENT ||
+        header.type == READ_ERROR ||
+        header.type == WRITE_ERROR;
+
+    const size_t raw_msg_size = static_cast<size_t>(header.msg_size());
+    const size_t max_packet_size = static_cast<size_t>(MAX_PACKET_SIZE);
+    const size_t msg_size = (raw_msg_size < max_packet_size)
+        ? raw_msg_size
+        : max_packet_size;
+    const bool valid_size = msg_size >= (sizeof(msg_header_t) + 1);
+    if (valid_type && valid_size)
+        return false;
+
+    ESP_LOGW(kHarpCoreLogTag,
+             "RX(%s) invalid header: type=%u raw_len=%u; dropping 1 byte for resync",
+             transport_name,
+             static_cast<unsigned>(header.type),
+             static_cast<unsigned>(header.raw_length));
+
+    if (*buffer_index > 1)
+    {
+        memmove(buffer, buffer + 1, *buffer_index - 1);
+    }
+    *buffer_index -= 1;
+    return true;
+}
+
 void HarpCore::process_transport_input(uint8_t* buffer, size_t* buffer_index,
                                        TransportSource source,
                                        int (*read_fn)(uint8_t*, size_t),
@@ -236,38 +275,41 @@ void HarpCore::process_transport_input(uint8_t* buffer, size_t* buffer_index,
     if (*buffer_index >= MAX_PACKET_SIZE)
         *buffer_index = 0;
 
+    // ── READ PHASE ───────────────────────────────────────────────────────
     size_t max_bytes_to_read = MAX_PACKET_SIZE - *buffer_index;
-    // For stream transports (especially TCP), avoid over-reading when we
-    // don't yet know the payload size. First, complete only the fixed header.
     if (*buffer_index < sizeof(msg_header_t))
     {
+         // If we have an invalid header buffered, try to resync by dropping
+         // bytes until we get a valid header or run out of buffered data.
         max_bytes_to_read = std::min(max_bytes_to_read,
                                      sizeof(msg_header_t) - *buffer_index);
     }
-    if (*buffer_index >= sizeof(msg_header_t))
+    else
     {
         msg_header_t& header = *((msg_header_t*)(buffer));
         size_t msg_size = std::min(static_cast<size_t>(header.msg_size()),
                                    static_cast<size_t>(MAX_PACKET_SIZE));
-        if (msg_size > *buffer_index)
-            max_bytes_to_read = std::min(max_bytes_to_read, msg_size - *buffer_index);
-        else
-            max_bytes_to_read = 0;
+        max_bytes_to_read = (msg_size > *buffer_index)
+            ? std::min(max_bytes_to_read, msg_size - *buffer_index)
+            : 0;   // buffer already complete — skip read, fall to dispatch
     }
-    if (max_bytes_to_read == 0)
-        return;
 
-    int bytes_read = read_fn(&(buffer[*buffer_index]), max_bytes_to_read);
-    if (bytes_read <= 0)
-        return;
+    if (max_bytes_to_read > 0)  // ← only read if there's actually something to read
+    {
+        int bytes_read = read_fn(&(buffer[*buffer_index]), max_bytes_to_read);
+        if (bytes_read > 0)
+        {
+            const size_t safe_read = std::min(static_cast<size_t>(bytes_read),
+                                              max_bytes_to_read);
+            ESP_LOGD(kHarpCoreLogTag, "RX(%s) bytes=%u buffered=%u",
+                     transport_name,
+                     static_cast<unsigned>(safe_read),
+                     static_cast<unsigned>(*buffer_index + safe_read));
+            *buffer_index += safe_read;
+        }
+    }
 
-    const size_t safe_read = std::min(static_cast<size_t>(bytes_read), max_bytes_to_read);
-    ESP_LOGD(kHarpCoreLogTag, "RX(%s) bytes=%u buffered=%u",
-             transport_name,
-             static_cast<unsigned>(safe_read),
-             static_cast<unsigned>(*buffer_index + safe_read));
-    *buffer_index += safe_read;
-
+    // ── DISPATCH PHASE (runs regardless of whether we just read anything) ──
     if (*buffer_index < sizeof(msg_header_t))
         return;
 
