@@ -521,6 +521,10 @@ void HarpCore::send_harp_reply(msg_type_t reply_type, uint8_t reg_name,
              (unsigned)reply_type,
              (unsigned)reg_name,
              (unsigned)num_bytes);
+    ESP_LOG_BUFFER_HEX_LEVEL(kHarpCoreLogTag, 
+            (const void*)data, 
+            num_bytes, 
+            ESP_LOG_DEBUG);
     uint8_t raw_length = num_bytes + 10;
     uint8_t checksum = 0;
     uint8_t packet_buf[MAX_PACKET_SIZE] = {0};
