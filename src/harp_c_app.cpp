@@ -2,18 +2,18 @@
 
 HarpCApp& HarpCApp::init(uint16_t who_am_i,
                          uint8_t hw_version_major, uint8_t hw_version_minor,
-                         uint8_t assembly_version,
                          uint8_t fw_version_major, uint8_t fw_version_minor,
-                         uint16_t serial_number, const char name[],
+                         const char name[],
                          const uint8_t tag[],
                          void* app_reg_values, RegSpecs* app_reg_specs,
                          RegFnPair* app_reg_fns, size_t app_reg_count,
                          void (* update_fn)(void), void (* reset_fn)(void))
 {
-    static HarpCApp app(who_am_i, hw_version_major, hw_version_minor,
-                        assembly_version,
-                        fw_version_major, fw_version_minor, serial_number,
-                        name, tag, app_reg_values, app_reg_specs,
+    static HarpCApp app(who_am_i, 
+                        hw_version_major, hw_version_minor,
+                        fw_version_major, fw_version_minor,
+                        name, tag,
+                        app_reg_values, app_reg_specs,
                         app_reg_fns, app_reg_count, update_fn, reset_fn);
     return app;
 }
@@ -31,11 +31,12 @@ HarpCApp& HarpCApp::init(uint16_t who_am_i,
 {
     (void)harp_version_major;
     (void)harp_version_minor;
+    (void)assembly_version;
+    (void)serial_number;
     return init(who_am_i,
                 hw_version_major, hw_version_minor,
-                assembly_version,
                 fw_version_major, fw_version_minor,
-                serial_number, name, tag,
+                name, tag,
                 app_reg_values, app_reg_specs,
                 app_reg_fns, app_reg_count,
                 update_fn, reset_fn);
@@ -43,9 +44,8 @@ HarpCApp& HarpCApp::init(uint16_t who_am_i,
 
 HarpCApp::HarpCApp(uint16_t who_am_i,
                    uint8_t hw_version_major, uint8_t hw_version_minor,
-                   uint8_t assembly_version,
                    uint8_t fw_version_major, uint8_t fw_version_minor,
-                   uint16_t serial_number, const char name[],
+                   const char name[],
                    const uint8_t tag[],
                    void* app_reg_values, RegSpecs* app_reg_specs,
                    RegFnPair* app_reg_fns, size_t app_reg_count,
@@ -56,9 +56,10 @@ HarpCApp::HarpCApp(uint16_t who_am_i,
  reg_count_{app_reg_count},
  update_fn_{update_fn},
  reset_fn_{reset_fn},
- HarpCore(who_am_i, hw_version_major, hw_version_minor,
-          assembly_version,
-          fw_version_major, fw_version_minor, serial_number, name, tag)
+ HarpCore(who_am_i,
+          hw_version_major, hw_version_minor,
+          fw_version_major, fw_version_minor,
+          name, tag)
 {
     // Call base class constructor.
     // Create a ptr to the first (and only) derived class instance created.
@@ -78,15 +79,16 @@ HarpCApp::HarpCApp(uint16_t who_am_i,
                    void (*update_fn)(void), void (* reset_fn)(void))
     : HarpCApp(who_am_i,
                hw_version_major, hw_version_minor,
-               assembly_version,
                fw_version_major, fw_version_minor,
-               serial_number, name, tag,
+               name, tag,
                app_reg_values, app_reg_specs,
                app_reg_fns, app_reg_count,
                update_fn, reset_fn)
 {
     (void)harp_version_major;
     (void)harp_version_minor;
+    (void)assembly_version;
+    (void)serial_number;
 }
 
 HarpCApp::~HarpCApp(){self = nullptr;}
