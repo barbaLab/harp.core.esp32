@@ -368,6 +368,7 @@ static void network_task(void* /*arg*/)
 void init(RegValues* regs)
 {
     s_regs = regs;
+    const char* hostname = (const char*)s_regs->R_DEVICE_NAME;
 
     // Wi-Fi stores calibration/config in NVS; initialize it first.
     esp_err_t nvs_err = nvs_flash_init();
@@ -391,7 +392,8 @@ void init(RegValues* regs)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_start());
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
-    
+    ESP_ERROR_CHECK(esp_netif_set_hostname(s_netif_sta, hostname));
+
     xTaskCreatePinnedToCore(network_task, "net_task", 4096, nullptr, 5, &s_task_handle, 0);
     ESP_LOGI(kNetMgrLogTag, "NetworkManager initialised");
 

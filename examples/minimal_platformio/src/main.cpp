@@ -56,9 +56,7 @@ extern "C" void app_main(void)
     HarpCore::init(
         kWhoAmI,
         kHwVersionMajor, kHwVersionMinor,
-        kAssemblyVersion,
         kFwVersionMajor, kFwVersionMinor,
-        kSerialNumber,
         kDeviceName,
         kTag);
 

@@ -333,7 +333,7 @@ private:
         {&HarpCore::read_reg_generic, &HarpCore::write_operation_ctrl},
         {&HarpCore::read_reset_dev, &HarpCore::write_reset_dev},
         {&HarpCore::read_reg_generic, &HarpCore::write_device_name},
-        {&HarpCore::read_reg_generic, &HarpCore::write_serial_number},
+        {&HarpCore::read_reg_generic, &HarpCore::write_to_read_only_reg_error},
         {&HarpCore::read_reg_generic, &HarpCore::write_clock_config},
         {&HarpCore::read_reg_generic, &HarpCore::write_timestamp_offset},
         {&HarpCore::read_reg_generic, &HarpCore::write_to_read_only_reg_error},

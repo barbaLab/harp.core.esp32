@@ -28,9 +28,10 @@ HarpCore& HarpCore::init(uint16_t who_am_i,
                          const char name[], const uint8_t tag[])
 {
     // Create the singleton instance using the private constructor.
-    static HarpCore core(who_am_i, hw_version_major, hw_version_minor,
-                         fw_version_major, fw_version_minor,
-                         name, tag);
+    static HarpCore core(who_am_i, 
+                        hw_version_major, hw_version_minor,
+                        fw_version_major, fw_version_minor,
+                        name, tag);
     return core;
 }
 
@@ -54,14 +55,13 @@ HarpCore& HarpCore::init(uint16_t who_am_i,
 
 HarpCore::HarpCore(uint16_t who_am_i,
                    uint8_t hw_version_major, uint8_t hw_version_minor,
-                   uint8_t assembly_version,
                    uint8_t fw_version_major, uint8_t fw_version_minor,
-                   uint16_t serial_number, const char name[],
+                   const char name[],
                    const uint8_t tag[])
 :new_msg_{false},
  set_visual_indicators_fn_{nullptr}, sync_{nullptr},
- regs_{who_am_i, hw_version_major, hw_version_minor, assembly_version,
-       fw_version_major, fw_version_minor, serial_number, name, tag},
+ regs_{who_am_i, hw_version_major, hw_version_minor, 0x00,
+       fw_version_major, fw_version_minor, 0x00, name, tag},
  tcp_rx_index_{0},
  cdc_rx_index_{0},
  active_rx_buffer_{nullptr},
@@ -87,11 +87,11 @@ HarpCore::HarpCore(uint16_t who_am_i,
     ESP_LOGD(kHarpCoreLogTag, "tinyusb_driver_install done");
 
     // Populate Harp Core R_UID with serial low bytes and ESP32 base MAC.
-    regs.R_UID[0] = static_cast<uint8_t>(regs.R_SERIAL_NUMBER & 0xFFu);
-    regs.R_UID[1] = static_cast<uint8_t>((regs.R_SERIAL_NUMBER >> 8) & 0xFFu);
     uint8_t mac[6];
     esp_efuse_mac_get_default(mac);
     memcpy((void*)(&regs.R_UID[8]), mac, sizeof(mac));
+    regs.R_SERIAL_NUMBER = (static_cast<uint16_t>(regs.R_UID[0]) << 8) |
+                            static_cast<uint16_t>(regs.R_UID[1]);
 
     // Populate R_VERSION (protocol, firmware, hardware, core ID, hash=0).
     // Keep this independent from deprecated legacy version registers so they
@@ -122,10 +122,11 @@ HarpCore::HarpCore(uint16_t who_am_i,
                    const uint8_t tag[])
     : HarpCore(who_am_i,
                hw_version_major, hw_version_minor,
-               assembly_version,
                fw_version_major, fw_version_minor,
-               serial_number, name, tag)
+               name, tag)
 {
+    (void)serial_number;
+    (void)assembly_version;
     (void)harp_version_major;
     (void)harp_version_minor;
 }
