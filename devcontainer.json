@@ -1,0 +1,30 @@
+{
+  "name": "devcontainer-espidf",
+  "build": {
+    "dockerfile": "Containerfile",
+    "context": ".",
+    "options": [
+      "--tag=devcontainer-espidf"
+    ]
+  },
+  "runArgs": [
+    "--privileged"
+  ],
+  "mounts": [
+    {
+      "source": "/dev",
+      "target": "/dev",
+      "type": "bind"
+    }
+  ],
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "espressif.esp-idf-extension",
+        "ms-python.python",
+        "ms-vscode.cpptools",
+        "ms-vscode.cmake-tools"
+      ]
+    }
+  }
+}
