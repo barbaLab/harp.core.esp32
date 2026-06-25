@@ -23,6 +23,12 @@
 #define LOG_LINE_MAX     256
 #define SPP_CHUNK_MAX    512
 
+#if CONFIG_LOG_DEFAULT_LEVEL >= ESP_LOG_DEBUG
+constexpr UBaseType_t kBtLoggerTaskPriority = 8;  // elevated in debug builds
+#else
+constexpr UBaseType_t kBtLoggerTaskPriority = 2;  // background in production
+#endif
+
 static RingbufHandle_t s_log_rb;
 static TaskHandle_t s_spp_log_task;
 
@@ -160,13 +166,14 @@ void bt_log_init(void)
     s_log_rb = xRingbufferCreate(LOG_RINGBUF_SIZE, RINGBUF_TYPE_BYTEBUF);
     configASSERT(s_log_rb);
 
-    xTaskCreate(
+    xTaskCreatePinnedToCore(
         spp_log_task,
         "spp_log_task",
         4096,
         NULL,
-        5,
-        &s_spp_log_task
+        kBtLoggerTaskPriority,
+        &s_spp_log_task,
+        1
     );
 
     esp_err_t ret = nvs_flash_init();
