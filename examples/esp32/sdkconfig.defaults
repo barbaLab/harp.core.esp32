@@ -1,0 +1,18 @@
+# Set the build target to ESP32.
+CONFIG_IDF_TARGET="esp32"
+
+# Enable Harp transport over UART.
+CONFIG_HARP_TRANSPORT_UART=y
+CONFIG_HARP_UART_PORT=0
+CONFIG_HARP_UART_TX_PIN=1
+CONFIG_HARP_UART_RX_PIN=3
+CONFIG_HARP_UART_BAUD=921600
+
+# Route runtime console/log output away from UART0 so Harp transport is not polluted.
+CONFIG_ESP_CONSOLE_NONE=y
+
+# Log levels for various components.
+# Log levels are: NONE=0, ERROR=1, WARN=2, INFO=3, DEBUG=4, VERBOSE=5.
+CONFIG_BOOTLOADER_LOG_LEVEL_NONE=y      # Bootloader log level set to NONE so Harp transport is not polluted.
+CONFIG_LOG_DEFAULT_LEVEL_VERBOSE=y
+CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y

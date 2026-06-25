@@ -3,7 +3,7 @@ description: Harp core implementation for ESP32 targets (core + generic HarpCApp
 url: https://github.com/barbaLab/harp.core.esp32.git
 version: "0.1.0"
 dependencies:
-  idf: ">=5.2"
+  idf: ">=6"
   esp_tinyusb: 
     version: ">=2.0.0"
     rules:

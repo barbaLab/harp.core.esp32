@@ -6,7 +6,6 @@ set(HARP_SRCS
     src/harp_core.cpp
     src/harp_synchronizer.cpp
     src/network_manager.cpp
-    src/bt_log_bridge.c
 )
 
 set(HARP_REQUIRES
@@ -21,14 +20,17 @@ set(HARP_REQUIRES
     nvs_flash
     efuse
     driver
-    bt
 )
 
 set(HARP_INCLUDE_DIRS "include")
 
+list(APPEND HARP_REQUIRES bt)
+if(CONFIG_BT_ENABLED)
+    list(APPEND HARP_SRCS src/bt_log_bridge.c)
+endif()
+
 if(CONFIG_HARP_TRANSPORT_USB)
-    list(APPEND HARP_SRCS
-        src/transport/usb_descriptors.c)
+    list(APPEND HARP_SRCS src/transport/usb_descriptors.c)
     list(APPEND HARP_REQUIRES esp_tinyusb)
     list(APPEND HARP_INCLUDE_DIRS "include/transport/usb")
 endif()

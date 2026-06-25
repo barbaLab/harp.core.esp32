@@ -1,0 +1,4 @@
+dependencies:
+  idf: ">=6"
+  harp_core_esp32:
+    path: /workspaces/harp_core_esp32

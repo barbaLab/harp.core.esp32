@@ -5,9 +5,6 @@
 #include <core_registers.h>
 #include <harp_synchronizer.h>
 #include <cstring> // for memcpy
-#ifdef CONFIG_HARP_TRANSPORT_USB
-#include <tusb.h>
-#endif
 #include <utility> // for std::to_underlying
 
 // ESP32-S3 includes.
