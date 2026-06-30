@@ -10,15 +10,35 @@
   "runArgs": [
     "--privileged"
   ],
+  "containerEnv": {
+    "IDF_CCACHE_ENABLE": "1"
+  },
   "mounts": [
     {
       "source": "/dev",
       "target": "/dev",
       "type": "bind"
+    },
+    {
+      "source": "${localWorkspaceFolderBasename}-idf-build",
+      "target": "${containerWorkspaceFolder}/build",
+      "type": "volume"
+    },
+    {
+      "source": "${localWorkspaceFolderBasename}-idf-managed-components",
+      "target": "${containerWorkspaceFolder}/managed_components",
+      "type": "volume"
     }
   ],
+  "postAttachCommand": "git config --global core.editor \"code --wait\"",
   "customizations": {
     "vscode": {
+      "settings": {
+        "files.associations": {
+          "sdkconfig": "properties",
+          "sdkconfig.*": "properties"
+        }
+      },
       "extensions": [
         "espressif.esp-idf-extension",
         "ms-python.python",
