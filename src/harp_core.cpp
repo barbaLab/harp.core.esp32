@@ -671,6 +671,9 @@ void HarpCore::send_harp_reply(msg_type_t reply_type, uint8_t reg_name,
 
     if (route_tcp && self->tcp_write_fn_ != nullptr)
         self->tcp_write_fn_(packet_buf, packet_len);
+
+    // Flush pending TX batch immediately to minimise reply latency.
+    NetworkManager::tcp_flush();
 }
 
 void HarpCore::read_reg_generic(uint8_t reg_name)

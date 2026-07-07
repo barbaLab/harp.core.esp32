@@ -65,6 +65,202 @@ static constexpr uint32_t kPersistVersion = 1;
 static constexpr uint32_t kTcpReconnectBaseDelayMs = 500;
 static constexpr uint32_t kTcpReconnectMaxDelayMs  = 8000;
 
+// ── TCP TX batching (fix #1: reduce per-packet syscall overhead) ─────────────
+static constexpr size_t   kTxBatchCapacity     = 4096;    // max batched bytes
+static constexpr uint32_t kTxBatchFlushUs      = 500;     // auto-flush after 500µs idle
+static uint8_t            s_tx_batch_buf[kTxBatchCapacity];
+static size_t             s_tx_batch_len       = 0;
+static bool               s_tx_flush_pending   = false;
+static esp_timer_handle_t s_tx_flush_timer     = nullptr;
+
+// Forward declaration of the internal flush routine.
+static void tcp_write_impl(const uint8_t* data, size_t len);
+
+static inline void tx_schedule_flush();
+
+static void tx_flush_cb(void* /*arg*/)
+{
+    if (s_tx_batch_len > 0) {
+        ESP_LOGD(kNetMgrLogTag, "TX batch auto-flush: %u bytes",
+                 static_cast<unsigned>(s_tx_batch_len));
+        tcp_write_impl(s_tx_batch_buf, s_tx_batch_len);
+        s_tx_batch_len = 0;
+    }
+    s_tx_flush_pending = false;
+}
+
+static inline void tx_schedule_flush()
+{
+    if (s_tx_flush_pending) return;          // already queued
+    if (s_tx_batch_len == 0)                { s_tx_flush_pending = false; return; }
+    if (s_tx_flush_timer != nullptr) {
+        esp_err_t err = esp_timer_start_once(s_tx_flush_timer, kTxBatchFlushUs);
+        s_tx_flush_pending = (err == ESP_OK);
+    }
+}
+
+// ── TCP reconnect scheduling (forward-declared here so TX batching helpers can call it) ──
+static inline uint32_t reconnect_delay_ms(uint32_t attempt_idx)
+{
+    uint32_t shift = (attempt_idx > 8) ? 8 : attempt_idx;
+    uint32_t delay = kTcpReconnectBaseDelayMs << shift;
+    if (delay > kTcpReconnectMaxDelayMs)
+        delay = kTcpReconnectMaxDelayMs;
+    return delay;
+}
+
+static inline void schedule_tcp_reconnect(const char* reason)
+{
+    if (!s_reconnect_enabled.load())
+        return;
+    if (!(s_cfg.net_enable_bits & NET_CFG_ENABLE_TCP_MASK))
+        return;
+    if (!s_wifi_connected.load())
+        return;
+    if (s_cmd == NetCmd::DISCONNECT)
+        return;
+
+    uint32_t attempt_idx = s_reconnect_attempts.fetch_add(1);
+    uint32_t delay_ms = reconnect_delay_ms(attempt_idx);
+    int64_t now_us = esp_timer_get_time();
+    s_next_reconnect_us = now_us + static_cast<int64_t>(delay_ms) * 1000;
+    s_reconnect_pending = true;
+
+    ESP_LOGW(kNetMgrLogTag,
+             "Scheduling TCP reconnect (%s): attempt=%u delay=%u ms",
+             reason ? reason : "n/a",
+             static_cast<unsigned>(attempt_idx + 1),
+             static_cast<unsigned>(delay_ms));
+
+    if (s_task_handle)
+        xTaskNotifyGive(s_task_handle);
+}
+
+// Internal: flush batch buffer to socket.
+static void tcp_write_batched()
+{
+    if (s_tx_batch_len == 0) return;
+
+    int fd = s_tcp_sock.load();
+    if (fd < 0) {
+        s_tx_batch_len = 0;
+        return;
+    }
+
+    size_t offset = 0;
+    while (offset < s_tx_batch_len) {
+        int n = lwip_send(fd, s_tx_batch_buf + offset,
+                          s_tx_batch_len - offset, 0);
+        if (n > 0) {
+            offset += static_cast<size_t>(n);
+            continue;
+        }
+        ESP_LOGW(kNetMgrLogTag,
+                 "tcp_write batched failed: errno %d sent=%u/%u",
+                 errno,
+                 static_cast<unsigned>(offset),
+                 static_cast<unsigned>(s_tx_batch_len));
+        int old_fd = s_tcp_sock.exchange(-1);
+        if (old_fd >= 0) lwip_close(old_fd);
+        s_tcp_connected = false;
+        schedule_tcp_reconnect("tcp_write batched failed");
+        s_tx_batch_len = 0;
+        return;
+    }
+
+    ESP_LOGD(kNetMgrLogTag, "TX batch flushed: %u bytes",
+             static_cast<unsigned>(s_tx_batch_len));
+    s_tx_batch_len = 0;
+}
+
+// Internal: raw send (used by tcp_flush and internal flush path).
+static void tcp_write_impl(const uint8_t* data, size_t len)
+{
+    if (!data || len == 0) return;
+
+    int fd = s_tcp_sock.load();
+    if (fd < 0) {
+        ESP_LOGW(kNetMgrLogTag, "tcp_write: socket not ready");
+        return;
+    }
+
+    size_t total_written = 0;
+    while (total_written < len) {
+        int written = lwip_send(fd, data + total_written,
+                                len - total_written, 0);
+        if (written > 0) {
+            total_written += static_cast<size_t>(written);
+            continue;
+        }
+
+        ESP_LOGW(kNetMgrLogTag,
+                 "tcp_write failed: errno %d sent=%u/%u",
+                 errno,
+                 static_cast<unsigned>(total_written),
+                 static_cast<unsigned>(len));
+        int old_fd = s_tcp_sock.exchange(-1);
+        if (old_fd >= 0) lwip_close(old_fd);
+        s_tcp_connected = false;
+        schedule_tcp_reconnect("tcp_write failed");
+        return;
+    }
+}
+
+// External API: accumulates data into a TX batch and auto-flushes after idle.
+void tcp_write(const uint8_t* data, size_t len)
+{
+    if (!data || len == 0) return;
+
+    int fd = s_tcp_sock.load();
+    if (fd < 0) {
+        ESP_LOGW(kNetMgrLogTag, "tcp_write: socket not ready");
+        return;
+    }
+
+    // Fast path: single small write -- just send directly.
+    if (len <= 128 && s_tx_batch_len == 0) {
+        tcp_write_impl(data, len);
+        return;
+    }
+
+    // Slow path: accumulate into batch buffer.
+    size_t space = kTxBatchCapacity - s_tx_batch_len;
+    if (space == 0) {
+        // Buffer full -- flush and send directly to avoid stalling.
+        tcp_write_batched();
+        tcp_write_impl(data, len);
+        return;
+    }
+
+    size_t copy = (len <= space) ? len : space;
+    memcpy(s_tx_batch_buf + s_tx_batch_len, data, copy);
+    s_tx_batch_len += copy;
+
+    if (copy < len) {
+        // Partially buffered -- remaining bytes go direct.
+        tcp_write_impl(data + copy, len - copy);
+    }
+
+    tx_schedule_flush();
+}
+
+// Force-flush pending batch immediately. Reduces reply latency at the cost of
+// losing batching gains for the next few writes (until the buffer refills).
+void tcp_flush()
+{
+    if (s_tx_batch_len == 0) return;
+    ESP_LOGD(kNetMgrLogTag, "tcp_flush: %u bytes",
+             static_cast<unsigned>(s_tx_batch_len));
+
+    // Cancel any pending auto-flush so it doesn't race with us.
+    if (s_tx_flush_timer != nullptr && s_tx_flush_pending) {
+        esp_timer_stop(s_tx_flush_timer);
+        s_tx_flush_pending = false;
+    }
+
+    tcp_write_batched();
+}
+
 static inline void cfg_ensure_terminated(CfgSnapshot& cfg)
 {
     cfg.ssid[sizeof(cfg.ssid) - 1] = '\0';
@@ -219,47 +415,11 @@ static void erase_cfg_from_nvs()
     ESP_LOGI(kNetMgrLogTag, "NVS erase cfg_v1 OK");
 }
 
-static inline uint32_t reconnect_delay_ms(uint32_t attempt_idx)
-{
-    uint32_t shift = (attempt_idx > 8) ? 8 : attempt_idx;
-    uint32_t delay = kTcpReconnectBaseDelayMs << shift;
-    if (delay > kTcpReconnectMaxDelayMs)
-        delay = kTcpReconnectMaxDelayMs;
-    return delay;
-}
-
 static inline void clear_reconnect_policy()
 {
     s_reconnect_pending = false;
     s_reconnect_attempts = 0;
     s_next_reconnect_us = 0;
-}
-
-static inline void schedule_tcp_reconnect(const char* reason)
-{
-    if (!s_reconnect_enabled.load())
-        return;
-    if (!(s_cfg.net_enable_bits & NET_CFG_ENABLE_TCP_MASK))
-        return;
-    if (!s_wifi_connected.load())
-        return;
-    if (s_cmd == NetCmd::DISCONNECT)
-        return;
-
-    uint32_t attempt_idx = s_reconnect_attempts.fetch_add(1);
-    uint32_t delay_ms = reconnect_delay_ms(attempt_idx);
-    int64_t now_us = esp_timer_get_time();
-    s_next_reconnect_us = now_us + static_cast<int64_t>(delay_ms) * 1000;
-    s_reconnect_pending = true;
-
-    ESP_LOGW(kNetMgrLogTag,
-             "Scheduling TCP reconnect (%s): attempt=%u delay=%u ms",
-             reason ? reason : "n/a",
-             static_cast<unsigned>(attempt_idx + 1),
-             static_cast<unsigned>(delay_ms));
-
-    if (s_task_handle)
-        xTaskNotifyGive(s_task_handle);
 }
 
 // ── Wi-Fi event handler ───────────────────────────────────────────────────────
@@ -477,6 +637,16 @@ void init(RegValues* regs)
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
     ESP_ERROR_CHECK(esp_netif_set_hostname(s_netif_sta, hostname));
 
+    // Initialize TX batching timer.
+    esp_timer_create_args_t flush_timer_args = {
+        .callback              = tx_flush_cb,
+        .arg                   = nullptr,
+        .dispatch_method       = ESP_TIMER_TASK,
+        .name                  = "tx_batch_flush",
+        .skip_unhandled_events = true,
+    };
+    ESP_ERROR_CHECK(esp_timer_create(&flush_timer_args, &s_tx_flush_timer));
+
     xTaskCreatePinnedToCore(network_task, "net_task", 4096, nullptr, 5, &s_task_handle, 0);
     ESP_LOGI(kNetMgrLogTag, "NetworkManager initialised");
 }
@@ -556,6 +726,15 @@ void disconnect()
 {
     s_cmd = NetCmd::DISCONNECT;
     s_reconnect_enabled = false;
+
+    // Cancel and destroy the TX batch flush timer.
+    if (s_tx_flush_timer != nullptr) {
+        esp_timer_stop(s_tx_flush_timer);
+        s_tx_flush_pending = false;
+        esp_timer_delete(s_tx_flush_timer);
+        s_tx_flush_timer = nullptr;
+    }
+
     clear_reconnect_policy();
     NvsRegStorage::erase(32); // R_NET_SSID
     NvsRegStorage::erase(33); // R_NET_PASSWORD
@@ -568,36 +747,7 @@ bool is_wifi_connected() { return s_wifi_connected; }
 bool is_tcp_connected()  { return s_tcp_connected; }
 int  tcp_socket()        { return s_tcp_sock; }
 
-void tcp_write(const uint8_t* data, size_t len)
-{
-    int fd = s_tcp_sock.load();
-    if (fd < 0 || data == nullptr || len == 0)
-        return;
-
-    size_t total_written = 0;
-    while (total_written < len) {
-        int written = lwip_send(fd,
-                                data + total_written,
-                                len - total_written,
-                                0);
-        if (written > 0) {
-            total_written += static_cast<size_t>(written);
-            continue;
-        }
-
-        ESP_LOGW(kNetMgrLogTag,
-                 "tcp_write failed: errno %d sent=%u/%u",
-                 errno,
-                 static_cast<unsigned>(total_written),
-                 static_cast<unsigned>(len));
-        int old_fd = s_tcp_sock.exchange(-1);
-        if (old_fd >= 0)
-            lwip_close(old_fd);
-        s_tcp_connected = false;
-        schedule_tcp_reconnect("tcp_write failed");
-        return;
-    }
-}
+// Old non-batching tcp_write removed (replaced by batch-aware version above).
 
 int tcp_read(uint8_t* data, size_t len)
 {

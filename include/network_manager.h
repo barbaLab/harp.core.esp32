@@ -42,4 +42,8 @@ int  tcp_socket();
 // native IPv6 addresses in binary form.
 bool validate_ip(uint8_t ip_bytes[16]);
 
+// Force-flush any pending TCP batch to the socket immediately.
+// Used by HarpCore before returning from a reply path to minimise latency.
+void tcp_flush();
+
 } // namespace NetworkManager
