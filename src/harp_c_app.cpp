@@ -50,16 +50,16 @@ HarpCApp::HarpCApp(uint16_t who_am_i,
                    void* app_reg_values, RegSpecs* app_reg_specs,
                    RegFnPair* app_reg_fns, size_t app_reg_count,
                    void (*update_fn)(void), void (* reset_fn)(void))
-:reg_values_{app_reg_values},
- reg_specs_{app_reg_specs},
- reg_fns_{app_reg_fns},
- reg_count_{app_reg_count},
- update_fn_{update_fn},
- reset_fn_{reset_fn},
- HarpCore(who_am_i,
+: HarpCore(who_am_i,
           hw_version_major, hw_version_minor,
           fw_version_major, fw_version_minor,
-          name, tag)
+          name, tag),
+  reg_values_{app_reg_values},
+  reg_specs_{app_reg_specs},
+  reg_fns_{app_reg_fns},
+  reg_count_{app_reg_count},
+  update_fn_{update_fn},
+  reset_fn_{reset_fn}
 {
     // Call base class constructor.
     // Create a ptr to the first (and only) derived class instance created.
