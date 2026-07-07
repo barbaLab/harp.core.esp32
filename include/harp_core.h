@@ -349,16 +349,14 @@ private:
     static void read_net_password_masked(uint8_t reg_name); // returns zeroed bytes
     static void write_net_ssid(msg_t& msg);
     static void write_net_password(msg_t& msg);
-    static void write_net_server_addr(msg_t& msg);
-    static void write_net_server_port(msg_t& msg);
+    static void write_net_controller_endpoint(msg_t& msg);
     static void write_net_config(msg_t& msg);  // apply/clear trigger here
 
     RegFnPair core_extension_reg_func_table_[CORE_EXTENSION_REG_COUNT_LOCAL] =
     {
         {&HarpCore::read_reg_generic, &HarpCore::write_net_ssid},
         {&HarpCore::read_net_password_masked, &HarpCore::write_net_password},
-        {&HarpCore::read_reg_generic, &HarpCore::write_net_server_addr},
-        {&HarpCore::read_reg_generic, &HarpCore::write_net_server_port},
+        {&HarpCore::read_reg_generic, &HarpCore::write_net_controller_endpoint},
         {&HarpCore::read_reg_generic, &HarpCore::write_net_config},
     };
 

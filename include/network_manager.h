@@ -37,4 +37,9 @@ bool is_tcp_connected();
 // The Harp transport layer uses this to send TCP bytes.
 int  tcp_socket();
 
+// Validate a 16-byte IP address stored in the endpoint register format.
+// Accepts both IPv4-mapped-to-IPv6 (::ffff:x.x.x.x, network byte order) and
+// native IPv6 addresses in binary form.
+bool validate_ip(uint8_t ip_bytes[16]);
+
 } // namespace NetworkManager

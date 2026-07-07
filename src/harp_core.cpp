@@ -368,7 +368,10 @@ void HarpCore::refresh_net_config_status_bits()
     uint8_t enable_bits = self->regs.R_NET_CONFIG & NET_CFG_ENABLE_MASK;
     uint8_t status_bits = 0;
 
-    if (self->regs.R_NET_SSID[0] != '\0' && self->regs.R_NET_SERVER_IP[0] != '\0')
+    uint8_t ip_bytes[16];
+    memcpy(ip_bytes, (const void*)self->regs.R_NET_CONTROLLER_ENDPOINT, sizeof(ip_bytes));
+
+    if (self->regs.R_NET_SSID[0] != '\0' && NetworkManager::validate_ip(ip_bytes))
         status_bits |= NET_CFG_STATUS_CFG_VALID_MASK;
     if (NetworkManager::is_wifi_connected())
         status_bits |= NET_CFG_STATUS_WIFI_UP_MASK | NET_CFG_STATUS_IP_OK_MASK;
@@ -895,17 +898,13 @@ void HarpCore::write_net_password(msg_t& msg) {
     send_harp_reply(WRITE, msg.header.address);
 }
 
-void HarpCore::write_net_server_addr(msg_t& msg) {
-    if (msg.header.payload_length() != sizeof(self->regs.R_NET_SERVER_IP)) {
+void HarpCore::write_net_controller_endpoint(msg_t& msg) {
+    if (msg.header.payload_length() != sizeof(self->regs.R_NET_CONTROLLER_ENDPOINT)) {
         send_harp_reply(WRITE_ERROR, msg.header.address); return;
     }
-    copy_msg_payload_to_register(msg);
-    self->regs.R_NET_SERVER_IP[sizeof(self->regs.R_NET_SERVER_IP) - 1] = '\0';
-    send_harp_reply(WRITE, msg.header.address);
-}
-
-void HarpCore::write_net_server_port(msg_t& msg) {
-    if (msg.header.payload_length() != sizeof(self->regs.R_NET_SERVER_PORT)) {
+    uint8_t ip_bytes[16];
+    memcpy(ip_bytes, msg.payload, sizeof(ip_bytes));
+    if (!NetworkManager::validate_ip(ip_bytes)) {
         send_harp_reply(WRITE_ERROR, msg.header.address); return;
     }
     copy_msg_payload_to_register(msg);

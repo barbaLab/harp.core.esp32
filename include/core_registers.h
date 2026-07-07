@@ -15,7 +15,7 @@ inline constexpr uint8_t HARP_PROTOCOL_VERSION_PATCH = 0;
 
 // Core transport extensions are mapped into vendor/app space.
 static const uint8_t CORE_EXTENSION_START_ADDRESS = 32;
-static const uint8_t CORE_EXTENSION_REG_COUNT = 5;
+static const uint8_t CORE_EXTENSION_REG_COUNT = 4;
 
 #define APP_REG_START_ADDRESS (CORE_EXTENSION_START_ADDRESS + CORE_EXTENSION_REG_COUNT)
 
@@ -61,9 +61,8 @@ enum RegName : uint8_t
     // Core transport extension registers (vendor/app space).
     NET_SSID = CORE_EXTENSION_START_ADDRESS,
     NET_PASSWORD,
-    NET_SERVER_IP,         // IP(16)
-    NET_SERVER_PORT,       // port(2)
-    NET_CONFIG,            // enable bits + status bits
+    NET_CONTROLLER_ENDPOINT,    // IP (16 bytes IPv6 binary) + port (2 bytes LE)
+    NET_CONFIG,                 // enable bits + status bits
 };
 
 
@@ -95,8 +94,7 @@ struct RegValues
     // Core transport-extension registers (not part of standard core dump/map).
     volatile char     R_NET_SSID[32];
     volatile char     R_NET_PASSWORD[64];
-    volatile uint8_t  R_NET_SERVER_IP[16]; 
-    volatile uint8_t  R_NET_SERVER_PORT[2];
+    volatile uint8_t  R_NET_CONTROLLER_ENDPOINT[18];
     volatile uint8_t  R_NET_CONFIG;
     // R_NET_CONFIG byte layout
     // bits [1:0] = enable  (bit0=wifi, bit1=tcp)
@@ -165,11 +163,10 @@ struct Registers
 
     // Core transport extension lookup table for NET registers(vendor/app space).
     const RegSpecs core_extension_address_to_specs[CORE_EXTENSION_REG_COUNT] =
-    {{(uint8_t*)&regs_.R_NET_SSID,         sizeof(regs_.R_NET_SSID),         U8,  false}, // NVS persisted
-     {(uint8_t*)&regs_.R_NET_PASSWORD,     sizeof(regs_.R_NET_PASSWORD),     U8,  false}, // NVS persisted
-     {(uint8_t*)&regs_.R_NET_SERVER_IP,    sizeof(regs_.R_NET_SERVER_IP),    U8,  false}, // NVS persisted
-     {(uint8_t*)&regs_.R_NET_SERVER_PORT,  sizeof(regs_.R_NET_SERVER_PORT), U16,  false}, // NVS persisted
-     {(uint8_t*)&regs_.R_NET_CONFIG,       sizeof(regs_.R_NET_CONFIG),       U8,  true }, // volatile - cleared on reset
+    {{(uint8_t*)&regs_.R_NET_SSID,                  sizeof(regs_.R_NET_SSID),                   U8, true},
+     {(uint8_t*)&regs_.R_NET_PASSWORD,              sizeof(regs_.R_NET_PASSWORD),               U8, true},
+     {(uint8_t*)&regs_.R_NET_CONTROLLER_ENDPOINT,   sizeof(regs_.R_NET_CONTROLLER_ENDPOINT),    U8, true},
+     {(uint8_t*)&regs_.R_NET_CONFIG,                sizeof(regs_.R_NET_CONFIG),                 U8, true},
     };
 
 };

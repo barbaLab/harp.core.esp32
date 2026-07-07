@@ -54,8 +54,7 @@ Detailed register specification: [docs/core-network-register-extension.md](docs/
 
 * `R_NET_SSID` (32): null-terminated SSID buffer.
 * `R_NET_PASSWORD` (33): null-terminated password buffer (reads are masked).
-* `R_NET_SERVER_IP` (34): server IPv4 string (for example `192.168.137.1`).
-* `R_NET_SERVER_PORT` (35): little-endian TCP port.
+* `R_NET_CONTROLLER_ENDPOINT` (34): server address packed as `[IPv6[16] | port_LE[2]]`. Bytes 0–15 hold the IP (IPv4-mapped IPv6 or raw IPv6); bytes 16–17 hold the TCP port in little-endian.
 * `R_NET_CONFIG` (36):
 	* bits `[1:0]` enable flags (`wifi`, `tcp`)
 	* bits `[5:2]` status bits (`cfg_valid`, `wifi_up`, `ip_ok`, `tcp_conn`)

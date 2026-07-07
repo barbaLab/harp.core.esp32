@@ -9,12 +9,11 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 ## Scope
 
-This extension defines five registers at addresses `32` to `36`:
+This extension defines four registers at addresses `32` to `35`:
 
 - `R_NET_SSID`
 - `R_NET_PASSWORD`
-- `R_NET_SERVER_IP`
-- `R_NET_SERVER_PORT`
+- `R_NET_CONTROLLER_ENDPOINT`
 - `R_NET_CONFIG`
 
 These registers are intended for core-native network transport provisioning, where the device connects to Wi-Fi as a station and optionally opens an outbound TCP client connection.
@@ -25,8 +24,7 @@ These registers are intended for core-native network transport provisioning, whe
 | :- | :-: | :-: | :-: | :-: | :-: | :- | :-: |
 |[`R_NET_SSID`](#r_net_ssid-u8-array--wifi-ssid)|Yes|No|U8 Array|032|0|Wi-Fi SSID (null-terminated buffer)|Extension|
 |[`R_NET_PASSWORD`](#r_net_password-u8-array--wifi-password)|Yes|No*|U8 Array|033|0|Wi-Fi password (writeable, masked on read)|Extension|
-|[`R_NET_SERVER_IP`](#r_net_server_ip-u8-array--tcp-server-ip)|Yes|No|U8 Array|034|0|TCP server IPv4 string buffer|Extension|
-|[`R_NET_SERVER_PORT`](#r_net_server_port-u16--tcp-server-port)|Yes|No|U16|035|9999|TCP server port (little-endian)|Extension|
+|[`R_NET_CONTROLLER_ENDPOINT`](#r_net_controller_endpoint-18-byte-combined-register)|Yes|No|U8 (raw bytes)|034|9999 LE|TCP server endpoint: IP(16) + port(2), little-endian|Extension|
 |[`R_NET_CONFIG`](#r_net_config-u8--network-enable-status-and-commands)|Yes|No|U8|036|0|Enable flags, status bits, apply/clear commands|Extension|
 
 \* `R_NET_PASSWORD` is writeable, but read replies are masked to all zeros for safety.
@@ -35,7 +33,7 @@ These registers are intended for core-native network transport provisioning, whe
 
 - The device MUST accept `Read` and `Write` requests for all extension registers using the specified payload types.
 - The device MUST reject `Write` requests with payload lengths that do not match register size.
-- For string registers (`R_NET_SSID`, `R_NET_PASSWORD`, `R_NET_SERVER_IP`), the device MUST force the last byte to `0` after a write.
+- For string registers (`R_NET_SSID`, `R_NET_PASSWORD`), the device MUST force the last byte to `0` after a write.
 - `R_NET_CONFIG` status bits are firmware-owned and SHOULD be treated as read-only from the Controller perspective.
 - Writing `APPLY` in `R_NET_CONFIG` triggers configuration apply/save/connect behavior.
 - Writing `CLEAR` in `R_NET_CONFIG` triggers disconnect/erase behavior and clears `R_NET_CONFIG`.
@@ -66,27 +64,26 @@ Contains the Wi-Fi password as a null-terminated byte buffer.
 >
 > In this implementation, credentials are also actively cleared from register-backed RAM after `APPLY` is consumed by the network manager.
 
-## `R_NET_SERVER_IP` (U8 Array) - TCP Server IP
+## `R_NET_CONTROLLER_ENDPOINT` (U8 Array) - TCP Controller Endpoint
 
 Address: `034`  
-Length: `16`
+Length: `18` bytes total
 
-Contains a null-terminated IPv4 string buffer (for example `192.168.137.1`).
+Contains a combined endpoint with IP address and port in little-endian byte order. The wire format is:
 
-- On `Write`, payload size MUST be exactly 16 bytes.
-- On `Write`, the device MUST enforce `R_NET_SERVER_IP[15] = 0`.
-- On `Read`, the current 16-byte buffer is returned.
+| Offset | Size | Field | Description |
+|--------|------|-------|-------------|
+| 0–15   | 16 B | IP    | IPv4-mapped IPv6 binary (RFC 4291 §2.5.2) or native IPv6 address |
+| 16     | 1 B  | Port LO | Least significant byte of TCP port number (little-endian) |
+| 17     | 1 B  | Port HI | Most significant byte of TCP port number (little-endian) |
 
-## `R_NET_SERVER_PORT` (U16) - TCP Server Port
+**IPv4-mapped IPv6 format:** `::ffff:a.b.c.d` is stored as `[0,0,0,0,0,0,0,0,0,0,255,255,a,b,c,d]`. This allows the firmware to use a single `inet_pton(AF_INET6, ...)` call for both IP versions.
 
-Address: `035`  
-Length: `1`
+- On `Write`, payload size MUST be exactly 18 bytes.
+- The port is decoded as `port = bytes[16] | (bytes[17] << 8)`.
+- Default value: IP all zeros + port `9999` (`0x27, 0x0F`).
 
-Contains the TCP destination port.
-
-- Payload type is `U16`.
-- Default is `9999`.
-- The value is stored in little-endian byte order in register memory.
+On `Read`, the device returns the full 18-byte endpoint register.
 
 ## `R_NET_CONFIG` (U8) - Network Enable, Status, and Commands
 
@@ -137,7 +134,7 @@ gantt
 
 - **ENABLE_WIFI [Bit 0]:** If set, Wi-Fi provisioning/apply is enabled.
 - **ENABLE_TCP [Bit 1]:** If set, TCP connect/reconnect behavior is enabled (subject to Wi-Fi up and valid config).
-- **STATUS_CFG_VALID [Bit 2]:** Firmware status bit. Set when configuration appears valid (`SSID` and `SERVER_IP` are non-empty).
+- **STATUS_CFG_VALID [Bit 2]:** Firmware status bit. Set when configuration appears valid (`SSID` is non-empty and `NET_CONTROLLER_ENDPOINT` is valid).
 - **STATUS_WIFI_UP [Bit 3]:** Firmware status bit. Set when Wi-Fi station is connected.
 - **STATUS_IP_OK [Bit 4]:** Firmware status bit. Set when network stack reports active Wi-Fi/IP connectivity.
 - **STATUS_TCP_CONN [Bit 5]:** Firmware status bit. Set when TCP socket is currently connected.
@@ -159,7 +156,7 @@ On `Write` to `R_NET_CONFIG`, firmware applies the following behavior:
 In this implementation:
 
 - `APPLY` stores the network snapshot to NVS (`harp_net/cfg_v1`), configures Wi-Fi STA, and initiates connection.
-- If TCP is enabled and Wi-Fi is up, firmware attempts outbound TCP connect to `R_NET_SERVER_IP:R_NET_SERVER_PORT`.
+- If TCP is enabled and Wi-Fi is up, firmware attempts outbound TCP connect to `R_NET_CONTROLLER_ENDPOINT`.
 - TCP reconnect uses bounded exponential backoff (base 500 ms, max 8000 ms).
 - `CLEAR` disables reconnect behavior, disconnects Wi-Fi/TCP, erases persisted config, and resets `R_NET_CONFIG`.
 - During startup, persisted config MAY be restored and auto-applied when Wi-Fi enable is set.

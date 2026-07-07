@@ -43,7 +43,7 @@ static NetCmd s_cmd = NetCmd::DISCONNECT;
 struct CfgSnapshot {
     char     ssid[32];
     char     password[64];
-    char     server_ip[16];
+    uint8_t  server_ip[16];
     uint16_t server_port;
     uint8_t  net_enable_bits;
 };
@@ -56,7 +56,6 @@ static inline void cfg_ensure_terminated(CfgSnapshot& cfg)
 {
     cfg.ssid[sizeof(cfg.ssid) - 1] = '\0';
     cfg.password[sizeof(cfg.password) - 1] = '\0';
-    cfg.server_ip[sizeof(cfg.server_ip) - 1] = '\0';
 }
 
 static inline void apply_cfg_to_regs(const CfgSnapshot& cfg)
@@ -66,9 +65,10 @@ static inline void apply_cfg_to_regs(const CfgSnapshot& cfg)
 
     memcpy((void*)s_regs->R_NET_SSID, cfg.ssid, sizeof(cfg.ssid));
     memcpy((void*)s_regs->R_NET_PASSWORD, cfg.password, sizeof(cfg.password));
-    memcpy((void*)s_regs->R_NET_SERVER_IP, cfg.server_ip, sizeof(cfg.server_ip));
-    s_regs->R_NET_SERVER_PORT[0] = static_cast<uint8_t>(cfg.server_port & 0xFFu);
-    s_regs->R_NET_SERVER_PORT[1] = static_cast<uint8_t>((cfg.server_port >> 8) & 0xFFu);
+    memset((void*)s_regs->R_NET_CONTROLLER_ENDPOINT, 0, sizeof(s_regs->R_NET_CONTROLLER_ENDPOINT));
+    memcpy((void*)s_regs->R_NET_CONTROLLER_ENDPOINT, cfg.server_ip, sizeof(cfg.server_ip));
+    s_regs->R_NET_CONTROLLER_ENDPOINT[16] = static_cast<uint8_t>(cfg.server_port & 0xFFu);
+    s_regs->R_NET_CONTROLLER_ENDPOINT[17] = static_cast<uint8_t>((cfg.server_port >> 8) & 0xFFu);
     s_regs->R_NET_CONFIG = static_cast<uint8_t>(cfg.net_enable_bits & NET_CFG_ENABLE_MASK);
 }
 
@@ -149,19 +149,91 @@ static void wifi_event_handler(void* arg, esp_event_base_t base,
     }
 }
 
-// ── TCP connect helper ────────────────────────────────────────────────────────
-static int tcp_connect(const char* ip, uint16_t port)
+// ── Public validation utilities ───────────────────────────────────────────────
+static constexpr uint8_t kV4MappedPrefix[12] = {
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF
+};
+
+// Detects whether ip_bytes is an IPv4-mapped-to-IPv6 address.
+// If so, formats the dotted-decimal form into `out` and sets *out_family = AF_INET.
+// Otherwise delegates to inet_ntop for raw IPv6.
+static bool format_ip(const uint8_t ip_bytes[16], char* out, socklen_t out_len, int* out_family)
 {
+    if (memcmp(ip_bytes, kV4MappedPrefix, sizeof(kV4MappedPrefix)) == 0) {
+        snprintf(out, out_len, "%u.%u.%u.%u",
+                 ip_bytes[12], ip_bytes[13], ip_bytes[14], ip_bytes[15]);
+        *out_family = AF_INET;
+        return true;
+    }
+
+    if (inet_ntop(AF_INET6, ip_bytes, out, out_len) == nullptr) {
+        ESP_LOGE(kNetMgrLogTag, "inet_ntop failed for IPv6 address");
+        *out_family = 0;
+        return false;
+    }
+    *out_family = AF_INET6;
+    return true;
+}
+
+bool validate_ip(uint8_t ip_bytes[16])
+{
+    if (ip_bytes == nullptr) {
+        ESP_LOGW(kNetMgrLogTag, "validate_ip: null input");
+        return false;
+    }
+
+    char ip_str[INET6_ADDRSTRLEN + 1] = {};
+    int family = 0;
+    if (!format_ip(ip_bytes, ip_str, sizeof(ip_str), &family)) {
+        ESP_LOGW(kNetMgrLogTag, "validate_ip: conversion failed");
+        return false;
+    }
+
+    bool ok = false;
+    switch (family) {
+        case AF_INET: {
+            struct in_addr addr{};
+            if (inet_pton(AF_INET, ip_str, &addr) == 1) {
+                ok = true;
+            } else {
+                ESP_LOGW(kNetMgrLogTag, "validate_ip: invalid IPv4 %s", ip_str);
+            }
+            break;
+        }
+        case AF_INET6: {
+            struct in6_addr addr6{};
+            if (inet_pton(AF_INET6, ip_str, &addr6) == 1) {
+                ok = true;
+            } else {
+                ESP_LOGW(kNetMgrLogTag, "validate_ip: IPv6 failed validation");
+            }
+            break;
+        }
+    }
+
+    return ok;
+}
+
+// ── TCP connect helper ────────────────────────────────────────────────────────
+static int tcp_connect(const uint8_t* server_ip, uint16_t port)
+{
+    char ip_str[INET6_ADDRSTRLEN + 1] = {};
+    int family = AF_INET;
+    if (!format_ip(server_ip, ip_str, sizeof(ip_str), &family)) {
+        ESP_LOGE(kNetMgrLogTag, "failed to convert IP to string");
+        return -1;
+    }
+
     struct addrinfo hints{};
-    hints.ai_family   = AF_INET;
+    hints.ai_family   = static_cast<int>(family);
     hints.ai_socktype = SOCK_STREAM;
 
     char port_str[8];
     snprintf(port_str, sizeof(port_str), "%u", port);
 
     struct addrinfo* res = nullptr;
-    if (getaddrinfo(ip, port_str, &hints, &res) != 0 || res == nullptr) {
-        ESP_LOGE(kNetMgrLogTag, "getaddrinfo failed for %s", ip);
+    if (getaddrinfo(ip_str, port_str, &hints, &res) != 0 || res == nullptr) {
+        ESP_LOGE(kNetMgrLogTag, "getaddrinfo failed for %s", ip_str);
         return -1;
     }
 
@@ -172,14 +244,14 @@ static int tcp_connect(const char* ip, uint16_t port)
     lwip_setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &flag, sizeof(flag));
 
     if (lwip_connect(sock, res->ai_addr, res->ai_addrlen) != 0) {
-        ESP_LOGE(kNetMgrLogTag, "connect to %s:%u failed: errno %d", ip, port, errno);
+        ESP_LOGE(kNetMgrLogTag, "connect to %s:%u failed: errno %d", ip_str, port, errno);
         lwip_close(sock);
         freeaddrinfo(res);
         return -1;
     }
 
     freeaddrinfo(res);
-    ESP_LOGI(kNetMgrLogTag, "TCP connected to %s:%u fd=%d", ip, port, sock);
+    ESP_LOGI(kNetMgrLogTag, "TCP connected to %s:%u fd=%d", ip_str, port, sock);
     return sock;
 }
 
@@ -213,7 +285,7 @@ static void network_task(void* /*arg*/)
         }
 
         // APPLY: Wi-Fi is already up (IP_EVENT triggered this), try TCP
-        if (!s_wifi_connected || s_cfg.server_ip[0] == '\0') continue;
+        if (!s_wifi_connected || !validate_ip(s_cfg.server_ip)) continue;
         if (!(s_cfg.net_enable_bits & NET_CFG_ENABLE_TCP_MASK)) continue;
         if (s_reconnect_pending.load()) {
             int64_t now_us = esp_timer_get_time();
@@ -279,9 +351,10 @@ void apply()
     // Snapshot config
     memcpy(s_cfg.ssid,      (const void*)s_regs->R_NET_SSID,       sizeof(s_cfg.ssid));
     memcpy(s_cfg.password,  (const void*)s_regs->R_NET_PASSWORD,   sizeof(s_cfg.password));
-    memcpy(s_cfg.server_ip, (const void*)s_regs->R_NET_SERVER_IP,  sizeof(s_cfg.server_ip));
-    s_cfg.server_port = static_cast<uint16_t>(s_regs->R_NET_SERVER_PORT[0]) |
-                        (static_cast<uint16_t>(s_regs->R_NET_SERVER_PORT[1]) << 8);
+    
+    memcpy(s_cfg.server_ip, (const void*)s_regs->R_NET_CONTROLLER_ENDPOINT,  sizeof(s_cfg.server_ip));
+    s_cfg.server_port = static_cast<uint16_t>(s_regs->R_NET_CONTROLLER_ENDPOINT[16]) |
+                        (static_cast<uint16_t>(s_regs->R_NET_CONTROLLER_ENDPOINT[17]) << 8);
     s_cfg.net_enable_bits = static_cast<uint8_t>(s_regs->R_NET_CONFIG & NET_CFG_ENABLE_MASK);
 
     // Ensure null-termination for safety when passing to C APIs.

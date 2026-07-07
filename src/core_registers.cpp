@@ -28,8 +28,7 @@ Registers::Registers(uint16_t who_am_i,
        .R_VERSION = {0},
        .R_NET_SSID = {0},
        .R_NET_PASSWORD = {0},
-       .R_NET_SERVER_IP = {0},
-       .R_NET_SERVER_PORT = {uint8_t(9999u & 0xFFu), uint8_t((9999u >> 8) & 0xFFu)}, // Store default TCP port (9999) as little-endian bytes.
+       .R_NET_CONTROLLER_ENDPOINT = {0},
        .R_NET_CONFIG = 0x00
        }
 {
