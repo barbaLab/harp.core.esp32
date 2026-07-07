@@ -49,6 +49,19 @@ struct CfgSnapshot {
 };
 static CfgSnapshot s_cfg{};
 
+// Tracks what was last successfully written to NVS so we can skip redundant writes.
+static bool         s_nvs_dirty = false;
+static CfgSnapshot  s_nvs_saved{};
+
+static constexpr const char* kNvsNamespace = "harp_net";
+static constexpr const char* kNvsCfgKey = "cfg_v1";
+
+struct PersistedCfgV1 {
+    uint32_t version;
+    CfgSnapshot cfg;
+};
+
+static constexpr uint32_t kPersistVersion = 1;
 static constexpr uint32_t kTcpReconnectBaseDelayMs = 500;
 static constexpr uint32_t kTcpReconnectMaxDelayMs  = 8000;
 
@@ -70,6 +83,140 @@ static inline void apply_cfg_to_regs(const CfgSnapshot& cfg)
     s_regs->R_NET_CONTROLLER_ENDPOINT[16] = static_cast<uint8_t>(cfg.server_port & 0xFFu);
     s_regs->R_NET_CONTROLLER_ENDPOINT[17] = static_cast<uint8_t>((cfg.server_port >> 8) & 0xFFu);
     s_regs->R_NET_CONFIG = static_cast<uint8_t>(cfg.net_enable_bits & NET_CFG_ENABLE_MASK);
+}
+
+// Returns true if the new config differs from what was last persisted to NVS.
+static bool has_cfg_changed(const CfgSnapshot& new_cfg)
+{
+    if (!s_nvs_dirty)
+        return true;
+
+    return memcmp(&new_cfg, &s_nvs_saved, sizeof(CfgSnapshot)) != 0;
+}
+
+static bool save_cfg_to_nvs(const CfgSnapshot& cfg)
+{
+    if (!has_cfg_changed(cfg)) {
+        ESP_LOGD(kNetMgrLogTag, "NVS save skipped: config unchanged");
+        return true;
+    }
+
+    nvs_handle_t nvs = 0;
+    esp_err_t err = nvs_open(kNvsNamespace, NVS_READWRITE, &nvs);
+    if (err != ESP_OK) {
+        ESP_LOGW(kNetMgrLogTag, "NVS open(save) failed: %s (%d)",
+                 esp_err_to_name(err),
+                 static_cast<int>(err));
+        return false;
+    }
+
+    PersistedCfgV1 persisted{};
+    persisted.version = kPersistVersion;
+    persisted.cfg = cfg;
+
+    err = nvs_set_blob(nvs, kNvsCfgKey, &persisted, sizeof(persisted));
+    if (err == ESP_OK)
+        err = nvs_commit(nvs);
+    nvs_close(nvs);
+
+    if (err != ESP_OK) {
+        ESP_LOGW(kNetMgrLogTag, "NVS save cfg_v1 failed: %s (%d)",
+                 esp_err_to_name(err),
+                 static_cast<int>(err));
+        return false;
+    }
+
+    s_nvs_saved = cfg;
+    s_nvs_dirty = true;
+
+    ESP_LOGI(kNetMgrLogTag, "NVS save cfg_v1 OK");
+    return true;
+}
+
+static bool load_cfg_from_nvs(CfgSnapshot* out)
+{
+    if (out == nullptr)
+        return false;
+
+    nvs_handle_t nvs = 0;
+    esp_err_t err = nvs_open(kNvsNamespace, NVS_READONLY, &nvs);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        ESP_LOGI(kNetMgrLogTag, "NVS load cfg_v1 skipped: namespace/key not found");
+        return false;
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(kNetMgrLogTag, "NVS open(load) failed: %s (%d)",
+                 esp_err_to_name(err),
+                 static_cast<int>(err));
+        return false;
+    }
+
+    PersistedCfgV1 persisted{};
+    size_t blob_size = sizeof(persisted);
+    err = nvs_get_blob(nvs, kNvsCfgKey, &persisted, &blob_size);
+    nvs_close(nvs);
+
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        ESP_LOGI(kNetMgrLogTag, "NVS load cfg_v1 skipped: key not found");
+        return false;
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(kNetMgrLogTag, "NVS load cfg_v1 failed: %s (%d)",
+                 esp_err_to_name(err),
+                 static_cast<int>(err));
+        return false;
+    }
+    if (blob_size != sizeof(persisted)) {
+        ESP_LOGW(kNetMgrLogTag,
+                 "NVS load cfg_v1 failed: blob size mismatch got=%u expected=%u",
+                 static_cast<unsigned>(blob_size),
+                 static_cast<unsigned>(sizeof(persisted)));
+        return false;
+    }
+    if (persisted.version != kPersistVersion) {
+        ESP_LOGW(kNetMgrLogTag,
+                 "NVS load cfg_v1 failed: version mismatch got=%u expected=%u",
+                 static_cast<unsigned>(persisted.version),
+                 static_cast<unsigned>(kPersistVersion));
+        return false;
+    }
+
+    *out = persisted.cfg;
+    cfg_ensure_terminated(*out);
+    ESP_LOGI(kNetMgrLogTag, "NVS load cfg_v1 OK");
+    return true;
+}
+
+static void erase_cfg_from_nvs()
+{
+    nvs_handle_t nvs = 0;
+    esp_err_t err = nvs_open(kNvsNamespace, NVS_READWRITE, &nvs);
+    if (err != ESP_OK) {
+        ESP_LOGW(kNetMgrLogTag, "NVS open(erase) failed: %s (%d)",
+                 esp_err_to_name(err),
+                 static_cast<int>(err));
+        return;
+    }
+
+    err = nvs_erase_key(nvs, kNvsCfgKey);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        nvs_close(nvs);
+        ESP_LOGI(kNetMgrLogTag, "NVS erase cfg_v1 skipped: key not found");
+        return;
+    }
+
+    if (err == ESP_OK)
+        err = nvs_commit(nvs);
+    nvs_close(nvs);
+
+    if (err != ESP_OK) {
+        ESP_LOGW(kNetMgrLogTag, "NVS erase cfg_v1 failed: %s (%d)",
+                 esp_err_to_name(err),
+                 static_cast<int>(err));
+        return;
+    }
+
+    ESP_LOGI(kNetMgrLogTag, "NVS erase cfg_v1 OK");
 }
 
 static inline uint32_t reconnect_delay_ms(uint32_t attempt_idx)
