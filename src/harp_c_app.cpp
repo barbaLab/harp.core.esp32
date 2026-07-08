@@ -1,5 +1,7 @@
 #include <harp_c_app.h>
 
+static const char* kHarpCAppLogTag = "HarpCApp";
+
 HarpCApp& HarpCApp::init(uint16_t who_am_i,
                          uint8_t hw_version_major, uint8_t hw_version_minor,
                          uint8_t fw_version_major, uint8_t fw_version_minor,
@@ -107,15 +109,29 @@ void HarpCApp::handle_buffered_app_message()
     const uint8_t expected_payload_type = static_cast<uint8_t>(specs.payload_type);
     if (request_payload_type != expected_payload_type)
     {
-        if (msg.header.type == READ)
+        if (msg.header.type == READ){
             send_harp_reply(READ_ERROR, msg.header.address);
-        else if (msg.header.type == WRITE)
+            ESP_LOGD(kHarpCAppLogTag, "READ ERROR: addr=%u request_payload_type=0x%02X expected_payload_type=0x%02X",
+                (unsigned)msg.header.address,
+                (unsigned)request_payload_type,
+                (unsigned)expected_payload_type);
+            }
+        else if (msg.header.type == WRITE){
+            ESP_LOGD(kHarpCAppLogTag, "WRITE ERROR: addr=%u request_payload_type=0x%02X expected_payload_type=0x%02X",
+                    (unsigned)msg.header.address,
+                    (unsigned)request_payload_type,
+                    (unsigned)expected_payload_type);
             send_harp_reply(WRITE_ERROR, msg.header.address);
+            }
         clear_msg();
         return;
     }
     if ((msg.header.type == WRITE) && (msg.payload_length() != specs.num_bytes))
     {
+         ESP_LOGD(kHarpCAppLogTag, "WRITE ERROR: addr=%u payload_length=%u expected_num_bytes=%u",
+                    (unsigned)msg.header.address,
+                    (unsigned)msg.payload_length(),
+                    (unsigned)specs.num_bytes);
         send_harp_reply(WRITE_ERROR, msg.header.address);
         clear_msg();
         return;
