@@ -133,6 +133,22 @@ public:
             self->sync_->is_synced();
     }
 
+    /**
+     * \brief Returns true if any host is connected (USB CDC or TCP).
+     */
+    static inline bool is_connected()
+    {
+        #ifdef CONFIG_HARP_TRANSPORT_USB
+                bool usb_connected = tud_cdc_connected();
+        #elif defined(CONFIG_HARP_TRANSPORT_UART)
+                bool usb_connected = UartBridge::connected();
+        #else
+                bool usb_connected = false;
+        #endif
+
+        return usb_connected || NetworkManager::is_tcp_connected();
+    }
+
     static inline bool events_enabled()
     {return self->get_op_mode() == ACTIVE;}
 
@@ -163,14 +179,14 @@ public:
                 system_time_us - self->offset_us_64_:
                 self->sync_->system_to_harp_us_64(system_time_us);}
 
-    /**
-     * \brief Set the Harp time, updating the offset so that
-     *        harp_time = esp_timer_get_time() - offset.
-     */
     static inline void set_harp_time_us_64(uint64_t harp_time_us)
-    {if (self->sync_ != nullptr)
-        self->sync_->set_harp_time_us_64(harp_time_us);
-     self->offset_us_64_ = (uint64_t)esp_timer_get_time() - harp_time_us;}
+    {
+        if (self->sync_ != nullptr){
+            self->sync_->set_harp_time_us_64(harp_time_us);
+            return;
+    }
+     self->offset_us_64_ = (uint64_t)esp_timer_get_time() - harp_time_us;
+    }
 
     static void set_synchronizer(HarpSynchronizer* sync)
     {self->sync_ = sync;}
@@ -202,6 +218,42 @@ public:
     }
 
     static const RegSpecs& reg_address_to_specs(uint8_t address);
+
+ // ---------------------------------------------------------------------
+ // Core Clock register accessors 
+ // used by HarpSynchronizer to read/write the core registers.
+
+    static inline uint8_t clock_config_reg()
+    {
+        return self->regs.R_CLOCK_CONFIG;
+    }
+
+    static inline void set_clock_config_reg(uint8_t value)
+    {
+        self->regs.R_CLOCK_CONFIG = value;
+    }
+
+    static inline void set_timestamp_second_raw(uint32_t value)
+    {
+        self->regs.R_TIMESTAMP_SECOND = value;
+    }
+
+    static inline void set_timestamp_micro_raw(uint16_t value)
+    {
+        self->regs.R_TIMESTAMP_MICRO = value;
+    }
+
+    /**
+     * \brief Refreshes the live-computed TIMESTAMP_SECOND and TIMESTAMP_MICRO registers
+     * from the current Harp time. Call before any reply/read of those two registers.
+     */
+    static inline void refresh_sync_backed_core_regs(uint8_t reg_name)
+    {
+        if (self->sync_ == nullptr)
+            return;
+        if (reg_name == TIMESTAMP_SECOND || reg_name == TIMESTAMP_MICRO)
+            HarpSynchronizer::refresh_timestamp_registers();
+    }
 
 protected:
     void handle_buffered_core_message();

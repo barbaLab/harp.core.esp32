@@ -157,24 +157,7 @@ void HarpCore::run()
     process_cdc_input();
     if (not new_msg_)
         return;
-#ifdef DEBUG_HARP_MSG_IN
-    msg_t msg = get_buffered_msg();
-    printf("Msg data: \r\n");
-    printf("  type: %d\r\n", msg.header.type);
-    printf("  addr: %d\r\n", msg.header.address);
-    printf("  raw len: %d\r\n", msg.header.raw_length);
-    printf("  port: %d\r\n", msg.header.port);
-    printf("  payload type: %d\r\n", msg.header.payload_type);
-    printf("  payload len: %d\r\n", msg.header.payload_length());
-    uint8_t payload_len = msg.header.payload_length();
-    if (payload_len > 0)
-    {
-        printf("  payload: ");
-        for (auto i = 0; i < msg.payload_length(); ++i)
-            printf("%d, ", ((uint8_t*)(msg.payload))[i]);
-    }
-    printf("\r\n\r\n");
-#endif
+
     // Handle in-range register msgs and clear them. Ignore out-of-range msgs.
     handle_buffered_core_message(); // Handle msg. Clear it if handled.
     if (not new_msg_)
@@ -188,9 +171,7 @@ void HarpCore::run()
             send_harp_reply(READ_ERROR, msg.header.address);
         else if (msg.header.type == WRITE)
             send_harp_reply(WRITE_ERROR, msg.header.address);
-#ifdef DEBUG_HARP_MSG_IN
-    printf("Ignoring out-of-range msg!\r\n");
-#endif
+
         clear_msg();
     }
 }
@@ -227,6 +208,14 @@ void HarpCore::process_cdc_input()
         "CDC");
 }
 
+// Attempts to resynchronize the receive buffer when an invalid message header
+// is detected by sliding one byte forward and re-evaluating. This is useful for
+// recovering from corrupted or misaligned serial/USB CDC data streams — instead
+// of discarding everything buffered so far, it tries to find a valid packet
+// boundary within the existing bytes. Currently unused (the receive path relies
+// on `process_transport_input` which does its own header validation), but could
+// be wired in there as an additional recovery mechanism when both byte-dropping
+// and buffer-reset fail to produce a valid header after multiple attempts.
 bool HarpCore::try_resync_invalid_header(uint8_t* buffer, size_t* buffer_index,
                                          const char* transport_name)
 {
@@ -437,20 +426,21 @@ void HarpCore::handle_buffered_core_message()
     clear_msg();
 }
 
+/// Ticks the HarpCore state machine: polls both USB CDC and TCP transports to
+/// detect host connection, transitions between STANDBY and ACTIVE modes based on
+/// that status (with one-shot connect/disconnect side-effects), updates the
+/// heartbeat interval accordingly, and fires periodic HEARTBEAT or TIMESTAMP
+/// events when the next deadline elapses. The `force` parameter bypasses the
+/// automatic transition logic for explicit state changes from register writes.
 void HarpCore::update_state(bool force, op_mode_t forced_next_state)
 {
     uint64_t harp_time_us = harp_time_us_64();
     uint32_t time_us = harp_to_system_us_32(harp_time_us);
-#ifdef CONFIG_HARP_TRANSPORT_USB
-    const bool usb_connected = tud_cdc_connected();
-#elif defined(CONFIG_HARP_TRANSPORT_UART)
-    const bool usb_connected = UartBridge::connected();
-#else
-    const bool usb_connected = false;
-#endif
-    const bool tcp_connected = NetworkManager::is_tcp_connected();
-    const bool host_connected = usb_connected || tcp_connected;
-    bool is_synced = self->is_synced();
+
+    const bool host_connected = is_connected();
+    const bool is_synced = self->is_synced();
+
+    // Update the one-shot flags for connect/disconnect/sync events. 
     self->sync_handled_ = is_synced?
                               self->sync_handled_: false;
     self->disconnect_handled_ = host_connected?
@@ -466,6 +456,8 @@ void HarpCore::update_state(bool force, op_mode_t forced_next_state)
         update_next_heartbeat_from_curr_harp_time_us(harp_time_us);
         self->sync_handled_ = true;
     }
+
+    // Update the state machine based on host connection status and current state.
     op_mode_t state = op_mode_t(self->regs.R_OPERATION_CTRL & OP_CTRL_OP_MODE_MASK);
     op_mode_t next_state = force ? forced_next_state : state;
     if (!force)
@@ -483,6 +475,7 @@ void HarpCore::update_state(bool force, op_mode_t forced_next_state)
             case RESERVED:
                 break;
             case SPEED:
+                ESP_LOGW(kHarpCoreLogTag, "SPEED mode is deprecated; Ignoring.");
                 break;
             default:
                 break;
@@ -531,10 +524,12 @@ void HarpCore::send_harp_reply(msg_type_t reply_type, uint8_t reg_name,
         return;
 
     ESP_LOGD(kHarpCoreLogTag,
-             "TX reply type=%u addr=%u bytes=%u",
+             "TX reply type=%u addr=%u bytes=%u payload_type=0x%02X payload_len=%u",
              (unsigned)reply_type,
              (unsigned)reg_name,
-             (unsigned)num_bytes);
+             (unsigned)num_bytes,
+             (unsigned)payload_type,
+             (unsigned)header.payload_length());
     ESP_LOG_BUFFER_HEX_LEVEL(kHarpCoreLogTag, 
             (const void*)data, 
             num_bytes, 
@@ -546,23 +541,7 @@ void HarpCore::send_harp_reply(msg_type_t reply_type, uint8_t reg_name,
     msg_header_t header{reply_type, raw_length, reg_name, 255,
                         reg_type_t(std::to_underlying(HAS_TIMESTAMP) |
                                    std::to_underlying(payload_type))};
-#ifdef DEBUG_HARP_MSG_OUT
-    printf("Sending msg: \r\n");
-    printf("  type: %d\r\n", header.type);
-    printf("  addr: %d\r\n", header.address);
-    printf("  raw len: %d\r\n", header.raw_length);
-    printf("  port: %d\r\n", header.port);
-    printf("  payload type: %d\r\n", header.payload_type);
-    printf("  payload len: %d\r\n", header.payload_length());
-    uint8_t payload_len = header.payload_length();
-    if (payload_len > 0)
-    {
-        printf("  payload: ");
-        for (auto i = 0; i < header.payload_length(); ++i)
-            printf("%d, ", data[i]);
-    }
-    printf("\r\n\r\n");
-#endif
+
     const bool is_event = (reply_type == EVENT);
     const bool route_cdc =
         is_event || self->buffered_msg_source_ == TransportSource::None
@@ -571,6 +550,7 @@ void HarpCore::send_harp_reply(msg_type_t reply_type, uint8_t reg_name,
         is_event || self->buffered_msg_source_ == TransportSource::None
         || self->buffered_msg_source_ == TransportSource::Tcp;
 
+        // Send the header, timestamp, and payload bytes to both USB CDC and TCP (if connected).
     for (uint8_t i = 0; i < sizeof(header); ++i)
     {
         uint8_t& byte = *(((uint8_t*)(&header))+i);
@@ -584,6 +564,8 @@ void HarpCore::send_harp_reply(msg_type_t reply_type, uint8_t reg_name,
     #endif
         }
     }
+
+    // Send the (s) timestamp registers to both USB CDC and TCP (if connected).
     self->set_timestamp_regs(harp_time_us);
     for (uint8_t i = 0; i < sizeof(self->regs.R_TIMESTAMP_SECOND); ++i)
     {
@@ -598,6 +580,8 @@ void HarpCore::send_harp_reply(msg_type_t reply_type, uint8_t reg_name,
     #endif
         }
     }
+
+    // Send the (us) timestamp registers to both USB CDC and TCP (if connected).
     for (uint8_t i = 0; i < sizeof(self->regs.R_TIMESTAMP_MICRO); ++i)
     {
         uint8_t& byte = *(((uint8_t*)(&self->regs.R_TIMESTAMP_MICRO)) + i);
@@ -611,6 +595,8 @@ void HarpCore::send_harp_reply(msg_type_t reply_type, uint8_t reg_name,
     #endif
         }
     }
+
+    // Send the payload bytes to both USB CDC and TCP (if connected).
     for (uint8_t i = 0; i < num_bytes; ++i)
     {
         const volatile uint8_t& byte = *(data + i);
@@ -644,9 +630,9 @@ void HarpCore::send_harp_reply(msg_type_t reply_type, uint8_t reg_name,
 
 void HarpCore::read_reg_generic(uint8_t reg_name)
 {
+    refresh_sync_backed_core_regs(reg_name);
     send_harp_reply(READ, reg_name);
 }
-
 
 void HarpCore::write_reg_generic(msg_t& msg)
 {
@@ -683,22 +669,32 @@ void HarpCore::set_timestamp_regs(uint64_t harp_time_us)
     // Note: Update microseconds first.
     uint64_t& curr_microseconds = harp_time_us;
     self->regs.R_TIMESTAMP_SECOND = curr_microseconds / 1'000'000ULL;
-    self->regs.R_TIMESTAMP_MICRO = uint16_t((curr_microseconds % 1'000'000UL) >> 5);
+    self->regs.R_TIMESTAMP_MICRO = (harp_time_us % 1'000'000) / 32;
 }
 
 void HarpCore::read_timestamp_second(uint8_t reg_name)
 {
-    self->update_timestamp_regs();
     read_reg_generic(reg_name);
 }
 
 void HarpCore::write_timestamp_second(msg_t& msg)
 {
+    if (self->sync_ != nullptr) {
+        const bool ok = HarpSynchronizer::write_core_register(msg);
+        if (!ok) {
+            send_harp_reply(WRITE_ERROR, msg.header.address);
+            return;
+        }
+        HarpSynchronizer::refresh_core_registers(self->regs);
+        update_next_heartbeat_from_curr_harp_time_us(harp_time_us_64());
+        send_harp_reply(WRITE, msg.header.address);
+        return;
+    }
+
     const bool timestamp_unlocked =
-        (self->regs.R_CLOCK_CONFIG & CLOCK_CFG_UNLOCK_MASK) != 0
-        && (self->regs.R_CLOCK_CONFIG & CLOCK_CFG_LOCK_MASK) == 0;
-    if (!timestamp_unlocked)
-    {
+        (self->regs.R_CLOCK_CONFIG & CLOCK_CFG_UNLOCK_MASK) != 0 &&
+        (self->regs.R_CLOCK_CONFIG & CLOCK_CFG_LOCK_MASK) == 0;
+    if (!timestamp_unlocked) {
         send_harp_reply(WRITE_ERROR, msg.header.address);
         return;
     }
@@ -706,7 +702,6 @@ void HarpCore::write_timestamp_second(msg_t& msg)
     uint32_t seconds;
     memcpy((void*)(&seconds), msg.payload, sizeof(seconds));
     uint64_t set_time_microseconds = uint64_t(seconds) * 1'000'000ULL;
-    // Preserve the sub-second portion of the current Harp time.
     uint64_t curr_microseconds = harp_time_us_64() % 1'000'000ULL;
     uint64_t new_harp_time_us = set_time_microseconds + curr_microseconds;
     set_harp_time_us_64(new_harp_time_us);
@@ -716,7 +711,6 @@ void HarpCore::write_timestamp_second(msg_t& msg)
 
 void HarpCore::read_timestamp_microsecond(uint8_t reg_name)
 {
-    self->update_timestamp_regs();
     read_reg_generic(reg_name);
 }
 
@@ -820,38 +814,14 @@ void HarpCore::write_serial_number(msg_t& msg)
 
 void HarpCore::write_clock_config(msg_t& msg)
 {
-    const uint8_t requested = *static_cast<uint8_t*>(msg.payload);
-    const uint8_t current = self->regs.R_CLOCK_CONFIG;
-
-    // Bit layout for R_CLOCK_CONFIG
-    constexpr uint8_t MODE_MASK = CLOCK_CFG_CLK_REP_MASK | CLOCK_CFG_CLK_GEN_MASK;
-    constexpr uint8_t CAP_MASK = CLOCK_CFG_REP_ABLE_MASK | CLOCK_CFG_GEN_ABLE_MASK;
-    constexpr uint8_t UNLOCK_BIT = CLOCK_CFG_UNLOCK_MASK;
-    constexpr uint8_t LOCK_BIT = CLOCK_CFG_LOCK_MASK;
-
-    uint8_t next = current;
-
-    // 1) Update writable mode bits from host request.
-    next = static_cast<uint8_t>((next & ~MODE_MASK) | (requested & MODE_MASK));
-
-    // 2) Apply lock/unlock command bits.
-    // Preserve existing precedence: LOCK wins if both are set.
-    const bool wants_lock = (requested & LOCK_BIT) != 0;
-    const bool wants_unlock = (requested & UNLOCK_BIT) != 0;
-
-    if (wants_lock)
+    // 
+    if (self->sync_ != nullptr)
     {
-        next = static_cast<uint8_t>((next | LOCK_BIT) & ~UNLOCK_BIT);
+        const bool ok = HarpSynchronizer::write_core_register(msg);
+        send_harp_reply(ok ? WRITE : WRITE_ERROR, msg.header.address);
+        return;
     }
-    else if (wants_unlock)
-    {
-        next = static_cast<uint8_t>((next | UNLOCK_BIT) & ~LOCK_BIT);
-    }
-
-    // 3) Force capability bits to stay read-only.
-    next = static_cast<uint8_t>((next & ~CAP_MASK) | (current & CAP_MASK));
-
-    self->regs.R_CLOCK_CONFIG = next;
+    copy_msg_payload_to_register(msg);
     send_harp_reply(WRITE, msg.header.address);
 }
 
@@ -862,6 +832,8 @@ void HarpCore::write_timestamp_offset(msg_t& msg)
     self->regs.R_TIMESTAMP_OFFSET = 0;
     send_harp_reply(WRITE, msg.header.address);
 }
+
+// -------------------------------- Network Register Handlers -------------------------------
 
 // Masked read: send reply with zeroed payload instead of actual password
 void HarpCore::read_net_password_masked(uint8_t reg_name) {
