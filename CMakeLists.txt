@@ -10,6 +10,7 @@ set(HARP_SRCS
 
 set(HARP_REQUIRES
     esp_driver_uart
+    esp_driver_rmt
     esp_timer
     esp_system
     esp_event

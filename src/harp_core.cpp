@@ -1,12 +1,4 @@
 #include <harp_core.h>
-#include <network_manager.h>
-#ifdef CONFIG_HARP_TRANSPORT_USB
-#include <tinyusb.h>
-#include <tinyusb_default_config.h>
-#endif
-#ifdef CONFIG_HARP_TRANSPORT_UART
-#include <transport/uart/uart_bridge.h>
-#endif
 
 #include <algorithm>
 #include <cstring>
@@ -148,6 +140,8 @@ void HarpCore::run()
 {
     // On ESP32-S3 TinyUSB runs in its own background task (started by
     // tusb_init()); tud_task() must NOT be called from application code.
+    if (sync_ != nullptr)
+        sync_->poll();
     update_state();
     refresh_heartbeat_register();
     update_app_state(); // Does nothing unless a derived class implements it.
@@ -523,6 +517,14 @@ void HarpCore::send_harp_reply(msg_type_t reply_type, uint8_t reg_name,
     if ((reply_type != EVENT) && self->is_muted())
         return;
 
+    uint8_t raw_length = num_bytes + 10;
+    uint8_t checksum = 0;
+    uint8_t packet_buf[MAX_PACKET_SIZE] = {0};
+    uint8_t packet_len = 0;
+    msg_header_t header{reply_type, raw_length, reg_name, 255,
+                        reg_type_t(std::to_underlying(HAS_TIMESTAMP) |
+                                   std::to_underlying(payload_type))};
+
     ESP_LOGD(kHarpCoreLogTag,
              "TX reply type=%u addr=%u bytes=%u payload_type=0x%02X payload_len=%u",
              (unsigned)reply_type,
@@ -534,13 +536,6 @@ void HarpCore::send_harp_reply(msg_type_t reply_type, uint8_t reg_name,
             (const void*)data, 
             num_bytes, 
             ESP_LOG_DEBUG);
-    uint8_t raw_length = num_bytes + 10;
-    uint8_t checksum = 0;
-    uint8_t packet_buf[MAX_PACKET_SIZE] = {0};
-    uint8_t packet_len = 0;
-    msg_header_t header{reply_type, raw_length, reg_name, 255,
-                        reg_type_t(std::to_underlying(HAS_TIMESTAMP) |
-                                   std::to_underlying(payload_type))};
 
     const bool is_event = (reply_type == EVENT);
     const bool route_cdc =
@@ -685,7 +680,6 @@ void HarpCore::write_timestamp_second(msg_t& msg)
             send_harp_reply(WRITE_ERROR, msg.header.address);
             return;
         }
-        HarpSynchronizer::refresh_core_registers(self->regs);
         update_next_heartbeat_from_curr_harp_time_us(harp_time_us_64());
         send_harp_reply(WRITE, msg.header.address);
         return;

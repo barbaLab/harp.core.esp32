@@ -10,6 +10,7 @@
 #include <esp_timer.h>
 #include <esp_intr_alloc.h>
 #include <hal/uart_ll.h>
+#include <hal/rmt_ll.h>
 
 #include "core_reg_bits.h"
 #include "core_registers.h"
@@ -80,7 +81,7 @@ public:
 
     static HarpSynchronizer& init(const Config& config);
     static HarpSynchronizer& instance() { return *self; }
-
+    void poll();
     // ---------------------------------------------------------------------
     // Register-aware API for HarpCore.
     // HarpCore::regs remains the sole storage for TIMESTAMP_SECOND,
@@ -92,9 +93,8 @@ public:
     {
         return address == TIMESTAMP_SECOND
             || address == TIMESTAMP_MICRO
-            || address == CLOCK_CONFIG
-            || address == TIMESTAMP_OFFSET;
-    }
+            || address == CLOCK_CONFIG;
+            }
 
     // Push the live-computed second/micro into HarpCore::regs. Call before
     // any reply/read of those two registers.
@@ -159,7 +159,6 @@ private:
 
     // Receive path.
     static void uart_rx_callback();
-    static void IRAM_ATTR uart_rx_callback_isr(void* arg);
     static void IRAM_ATTR gpio_sync_edge_isr(void* arg);
     static bool rmt_rx_done_callback(rmt_channel_handle_t channel,
                                       const rmt_rx_done_event_data_t* edata,
@@ -167,7 +166,8 @@ private:
 
     // Transmit path (generator + repeater), timer-dispatched for accuracy.
     void configure_tx_pin_();
-    void arm_dispatch_for_second_(uint32_t second_value, bool reschedule_next);
+    void IRAM_ATTR arm_dispatch_for_second_(uint32_t second_value);
+    void prepare_tx_packet_(uint32_t second_value);
     static void IRAM_ATTR tx_dispatch_isr_(void* arg);
     void on_clock_config_applied_(uint8_t old_cfg, uint8_t new_cfg);
 
@@ -175,7 +175,6 @@ private:
     static inline HarpSynchronizer* self = nullptr;
 
     Config config_;
-    intr_handle_t uart_intr_handle_;
     rmt_channel_handle_t rmt_rx_chan_;
 
     // Receiver state.
@@ -189,6 +188,7 @@ private:
 
     volatile bool has_last_encoded_sec_;
     volatile uint32_t last_encoded_sec_;
+    volatile uint32_t last_transmitted_sec_;
 
     volatile bool frame_start_pending_;
     volatile uint64_t frame_start_system_us_;

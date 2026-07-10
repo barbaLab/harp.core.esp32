@@ -76,10 +76,11 @@ WAIT_HEADER_0 -> WAIT_HEADER_1 -> WAIT_SEC_0 -> WAIT_SEC_1 -> WAIT_SEC_2 -> WAIT
 
 ### 4.2 Dual-path timing capture
 
-Software-only UART byte reception has enough scheduling jitter (buffering, ISR latency) that relying purely on "time of last UART byte read" would degrade precision. To improve this, the sync input GPIO is routed to **two independent peripherals simultaneously** via the ESP32 GPIO matrix:
+Software-only UART byte reception has enough scheduling jitter (buffering, ISR latency) that relying purely on "time of last UART byte read" would degrade precision. To improve this, the sync input GPIO is routed to multiple paths via the ESP32 GPIO matrix:
 
 1. **UART RX** decodes byte content (header validation, second value).
-2. **RMT RX** hardware-timestamps the raw edge transitions of the frame, giving an accurate measured frame duration independent of software/ISR jitter.
+2. **GPIO interrupt** captures the absolute timestamp of the first relevant frame edge.
+3. **RMT RX** measures relative edge-to-edge durations across the waveform and optionally refines/validates total frame duration.
 
 When hardware timestamping is enabled (`Config::hw_timestamp_enabled`):
 - A GPIO edge ISR (`gpio_sync_edge_isr`) captures `frame_start_system_us_` at the first falling edge while in `WAIT_HEADER_0`.

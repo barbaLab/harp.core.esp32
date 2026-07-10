@@ -5,7 +5,6 @@
 
 HarpSynchronizer::HarpSynchronizer(const Config& config)
 : config_{config},
-  uart_intr_handle_{nullptr},
   rmt_rx_chan_{nullptr},
   state_{WAIT_HEADER_0},
   new_timestamp_{false},
@@ -16,6 +15,7 @@ HarpSynchronizer::HarpSynchronizer(const Config& config)
       (CLOCK_CFG_REP_ABLE_MASK | CLOCK_CFG_GEN_ABLE_MASK))},
   has_last_encoded_sec_{false},
   last_encoded_sec_{0},
+  last_transmitted_sec_{0},
   frame_start_pending_{false},
   frame_start_system_us_{0},
   rmt_frame_done_{false},
@@ -68,13 +68,8 @@ HarpSynchronizer::HarpSynchronizer(const Config& config)
 
     uart_driver_install(config_.uart_id, 256, tx_capable ? 256 : 0, 0, NULL, 0);
     uart_set_rx_full_threshold(config_.uart_id, 1);
+    uart_set_rx_timeout(config_.uart_id, 1);
     uart_enable_rx_intr(config_.uart_id);
-
-    esp_intr_alloc(uart_periph_signal[config_.uart_id].irq,
-                    ESP_INTR_FLAG_IRAM,
-                    uart_rx_callback_isr,
-                    NULL,
-                    &uart_intr_handle_);
 
     if (config_.hw_timestamp_enabled) {
         rmt_rx_channel_config_t rx_cfg = {};
@@ -121,7 +116,6 @@ HarpSynchronizer::~HarpSynchronizer()
         rmt_disable(rmt_rx_chan_);
         rmt_del_channel(rmt_rx_chan_);
     }
-    if (uart_intr_handle_) esp_intr_free(uart_intr_handle_);
     uart_driver_delete(config_.uart_id);
     self = nullptr;
 }
@@ -132,6 +126,10 @@ HarpSynchronizer& HarpSynchronizer::init(const Config& config)
     return synchronizer;
 }
 
+void HarpSynchronizer::poll()
+{
+    uart_rx_callback();
+}
 // ---------------------------------------------------------------------
 // Register interface — HarpCore::regs is the only storage.
 // ---------------------------------------------------------------------
@@ -242,11 +240,6 @@ void HarpSynchronizer::reset_capture_metadata_()
     rmt_frame_done_ = false;
     rmt_frame_valid_ = false;
     rmt_frame_duration_us_ = 0;
-}
-
-void IRAM_ATTR HarpSynchronizer::uart_rx_callback_isr(void* /*arg*/)
-{
-    uart_rx_callback();
 }
 
 void IRAM_ATTR HarpSynchronizer::gpio_sync_edge_isr(void* /*arg*/)
@@ -371,7 +364,7 @@ void HarpSynchronizer::uart_rx_callback()
     // Repeater mode: re-emit the frame we just validated, timed against
     // our own (now re-synced) clock so downstream devices align correctly.
     if (HarpCore::clock_config_reg() & CLOCK_CFG_CLK_REP_MASK) {
-        self->arm_dispatch_for_second_(encoded_sec + 1U, /*reschedule_next=*/false);
+        self->arm_dispatch_for_second_(encoded_sec + 1U);
     }
 }
 
@@ -399,21 +392,27 @@ void HarpSynchronizer::on_clock_config_applied_(uint8_t /*old_cfg*/, uint8_t new
         generator_running_ = true;
         // Kick off periodic generation from the next whole second.
         const uint32_t next_second = timestamp_second() + 1U;
-        arm_dispatch_for_second_(next_second, /*reschedule_next=*/true);
+        arm_dispatch_for_second_(next_second);
     } else if (!gen_on && generator_running_) {
         generator_running_ = false;
         esp_timer_stop(tx_timer_);
     }
 }
 
-void HarpSynchronizer::arm_dispatch_for_second_(uint32_t second_value, bool reschedule_next)
+void IRAM_ATTR HarpSynchronizer::prepare_tx_packet_(uint32_t second_value)
 {
-    if (!tx_pin_ready_) return;
-
     tx_packet_[2] = (uint8_t)(second_value & 0xFF);
     tx_packet_[3] = (uint8_t)((second_value >> 8) & 0xFF);
     tx_packet_[4] = (uint8_t)((second_value >> 16) & 0xFF);
     tx_packet_[5] = (uint8_t)((second_value >> 24) & 0xFF);
+}
+
+void IRAM_ATTR HarpSynchronizer::arm_dispatch_for_second_(uint32_t second_value)
+{
+    if (!tx_pin_ready_) return;
+
+    prepare_tx_packet_(second_value);
+    last_transmitted_sec_ = second_value;   // reused as tx sequence marker here
 
     const uint64_t last_byte_target_harp_us =
         ((uint64_t)(second_value + 1U) * 1'000'000ULL) - HARP_SYNC_OFFSET_US;
@@ -424,18 +423,14 @@ void HarpSynchronizer::arm_dispatch_for_second_(uint32_t second_value, bool resc
     const uint64_t now_us = (uint64_t)esp_timer_get_time();
     const int64_t delay_us = (int64_t)byte0_target_system_us - (int64_t)now_us;
 
-    // Encode "reschedule" and "second_value" for the ISR via member state
-    // rather than heap-allocated args (ISR-dispatch timers must stay light).
-    last_encoded_sec_ = second_value;   // reused as tx sequence marker here
     if (delay_us > 0) {
         esp_timer_start_once(tx_timer_, (uint64_t)delay_us);
     } else {
-        // Missed the window (e.g. huge scheduling jitter); fire immediately
-        // and let the next periodic tick re-align.
-        tx_dispatch_isr_(nullptr);
+        // Missed the window for this second: transmitting now would violate the
+        // timing contract. Skip this beat entirely and re-target the next
+        // second instead.
+        arm_dispatch_for_second_(second_value + 1U);
     }
-
-    (void)reschedule_next;
 }
 
 void IRAM_ATTR HarpSynchronizer::tx_dispatch_isr_(void* /*arg*/)
@@ -446,7 +441,6 @@ void IRAM_ATTR HarpSynchronizer::tx_dispatch_isr_(void* /*arg*/)
                           self->tx_packet_, HARP_SYNC_PACKET_BYTES);
 
     if (self->generator_running_) {
-        const uint32_t next_second = self->last_encoded_sec_ + 1U;
-        self->arm_dispatch_for_second_(next_second, true);
+        self->arm_dispatch_for_second_(self->last_transmitted_sec_ + 1U);
     }
 }

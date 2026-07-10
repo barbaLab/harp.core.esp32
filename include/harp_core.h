@@ -4,6 +4,16 @@
 #include <harp_message.h>
 #include <core_registers.h>
 #include <harp_synchronizer.h>
+#include <network_manager.h>
+
+#ifdef CONFIG_HARP_TRANSPORT_USB
+#include <tinyusb.h>
+#include <tinyusb_default_config.h>
+#endif
+#ifdef CONFIG_HARP_TRANSPORT_UART
+#include <transport/uart/uart_bridge.h>
+#endif
+
 #include <cstring> // for memcpy
 #include <utility> // for std::to_underlying
 
