@@ -49,6 +49,7 @@ HarpSynchronizer::HarpSynchronizer(const Config& config)
         }
     }
 
+    // Configure UART for the sync protocol. The RX path is always enabled; the TX path is only enabled if this board can generate or repeat.
     uart_config_t uart_cfg = {};
     uart_cfg.baud_rate = HARP_SYNC_BAUDRATE;
     uart_cfg.data_bits = UART_DATA_8_BITS;
@@ -71,6 +72,7 @@ HarpSynchronizer::HarpSynchronizer(const Config& config)
     uart_set_rx_timeout(config_.uart_id, 1);
     uart_enable_rx_intr(config_.uart_id);
 
+    // Configure RMT for hardware timestamping if requested.
     if (config_.hw_timestamp_enabled) {
         rmt_rx_channel_config_t rx_cfg = {};
         rx_cfg.clk_src = RMT_CLK_SRC_DEFAULT;
@@ -89,6 +91,7 @@ HarpSynchronizer::HarpSynchronizer(const Config& config)
         }
     }
 
+    // Configure TX timer if this board can generate or repeat.
     if (tx_capable) {
         configure_tx_pin_();
         esp_timer_create_args_t timer_args = {};

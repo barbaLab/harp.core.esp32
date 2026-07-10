@@ -13,3 +13,6 @@ CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
 
 # Enable ISR dispatch method for esp_timer, used for sync out during generator or repeater operation.
 CONFIG_ESP_TIMER_SUPPORTS_ISR_DISPATCH_METHOD=y
+
+# FreeRTOS needs a faster loop to reduce the messaging response time to a minimum and stay consistent with sync timing
+CONFIG_FREERTOS_HZ=1000
