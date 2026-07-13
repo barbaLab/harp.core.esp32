@@ -109,8 +109,9 @@ struct RegValues
 struct RegSpecs
 {
     volatile uint8_t* base_ptr;
-    uint8_t num_bytes;
+    uint8_t  num_bytes;
     reg_type_t payload_type;
+    bool     is_volatile; // false = persist to NVS, true (default) = discard on power loss
 };
 
 struct Registers
@@ -140,35 +141,35 @@ struct Registers
     //  so we can't index into it directly by enum.
     // TODO: consider generating this table statically with a template.
     const RegSpecs address_to_specs[CORE_REG_COUNT] =
-    {{(uint8_t*)&regs_.R_WHO_AM_I,         sizeof(regs_.R_WHO_AM_I),         U16},
-     {(uint8_t*)&regs_.R_HW_VERSION_H,     sizeof(regs_.R_HW_VERSION_H),      U8},
-     {(uint8_t*)&regs_.R_HW_VERSION_L,     sizeof(regs_.R_HW_VERSION_L),      U8},
-     {(uint8_t*)&regs_.R_ASSEMBLY_VERSION, sizeof(regs_.R_ASSEMBLY_VERSION),  U8},
-     {(uint8_t*)&regs_.R_CORE_VERSION_H,   sizeof(regs_.R_CORE_VERSION_H),    U8},
-     {(uint8_t*)&regs_.R_CORE_VERSION_L,   sizeof(regs_.R_CORE_VERSION_L),    U8},
-     {(uint8_t*)&regs_.R_FW_VERSION_H,     sizeof(regs_.R_FW_VERSION_H),      U8},
-     {(uint8_t*)&regs_.R_FW_VERSION_L,     sizeof(regs_.R_FW_VERSION_L),      U8},
-     {(uint8_t*)&regs_.R_TIMESTAMP_SECOND, sizeof(regs_.R_TIMESTAMP_SECOND),  U32},
-     {(uint8_t*)&regs_.R_TIMESTAMP_MICRO,  sizeof(regs_.R_TIMESTAMP_MICRO),   U16},
-     {(uint8_t*)&regs_.R_OPERATION_CTRL,   sizeof(regs_.R_OPERATION_CTRL),    U8},
-     {(uint8_t*)&regs_.R_RESET_DEV,        sizeof(regs_.R_RESET_DEV),         U8},
-     {(uint8_t*)&regs_.R_DEVICE_NAME,      sizeof(regs_.R_DEVICE_NAME),       U8},
-     {(uint8_t*)&regs_.R_SERIAL_NUMBER,    sizeof(regs_.R_SERIAL_NUMBER),     U16},
-     {(uint8_t*)&regs_.R_CLOCK_CONFIG,     sizeof(regs_.R_CLOCK_CONFIG),      U8},
-     {(uint8_t*)&regs_.R_TIMESTAMP_OFFSET, sizeof(regs_.R_TIMESTAMP_OFFSET),  U8},
-     {(uint8_t*)&regs_.R_UID,              sizeof(regs_.R_UID),               U8},
-     {(uint8_t*)&regs_.R_TAG,              sizeof(regs_.R_TAG),               U8},
-     {(uint8_t*)&regs_.R_HEARTBEAT,        sizeof(regs_.R_HEARTBEAT),        U16},
-     {(uint8_t*)&regs_.R_VERSION,          sizeof(regs_.R_VERSION),           U8},
+    {{(uint8_t*)&regs_.R_WHO_AM_I,         sizeof(regs_.R_WHO_AM_I),         U16,  true},
+     {(uint8_t*)&regs_.R_HW_VERSION_H,     sizeof(regs_.R_HW_VERSION_H),      U8,  true},
+     {(uint8_t*)&regs_.R_HW_VERSION_L,     sizeof(regs_.R_HW_VERSION_L),      U8,  true},
+     {(uint8_t*)&regs_.R_ASSEMBLY_VERSION, sizeof(regs_.R_ASSEMBLY_VERSION),  U8,  true},
+     {(uint8_t*)&regs_.R_CORE_VERSION_H,   sizeof(regs_.R_CORE_VERSION_H),    U8,  true},
+     {(uint8_t*)&regs_.R_CORE_VERSION_L,   sizeof(regs_.R_CORE_VERSION_L),    U8,  true},
+     {(uint8_t*)&regs_.R_FW_VERSION_H,     sizeof(regs_.R_FW_VERSION_H),      U8,  true},
+     {(uint8_t*)&regs_.R_FW_VERSION_L,     sizeof(regs_.R_FW_VERSION_L),      U8,  true},
+     {(uint8_t*)&regs_.R_TIMESTAMP_SECOND, sizeof(regs_.R_TIMESTAMP_SECOND),  U32, true},
+     {(uint8_t*)&regs_.R_TIMESTAMP_MICRO,  sizeof(regs_.R_TIMESTAMP_MICRO),   U16, true},
+     {(uint8_t*)&regs_.R_OPERATION_CTRL,   sizeof(regs_.R_OPERATION_CTRL),    U8,  false},
+     {(uint8_t*)&regs_.R_RESET_DEV,        sizeof(regs_.R_RESET_DEV),         U8,  false},
+     {(uint8_t*)&regs_.R_DEVICE_NAME,      sizeof(regs_.R_DEVICE_NAME),       U8,  false}, // NVS persisted
+     {(uint8_t*)&regs_.R_SERIAL_NUMBER,    sizeof(regs_.R_SERIAL_NUMBER),     U16, false},
+     {(uint8_t*)&regs_.R_CLOCK_CONFIG,     sizeof(regs_.R_CLOCK_CONFIG),      U8,  false},
+     {(uint8_t*)&regs_.R_TIMESTAMP_OFFSET, sizeof(regs_.R_TIMESTAMP_OFFSET),  U8,  false},
+     {(uint8_t*)&regs_.R_UID,              sizeof(regs_.R_UID),               U8,  false},
+     {(uint8_t*)&regs_.R_TAG,              sizeof(regs_.R_TAG),               U8,  true},
+     {(uint8_t*)&regs_.R_HEARTBEAT,        sizeof(regs_.R_HEARTBEAT),        U16,  true},
+     {(uint8_t*)&regs_.R_VERSION,          sizeof(regs_.R_VERSION),           U8,  true},
     };
 
     // Core transport extension lookup table for NET registers(vendor/app space).
     const RegSpecs core_extension_address_to_specs[CORE_EXTENSION_REG_COUNT] =
-    {{(uint8_t*)&regs_.R_NET_SSID,         sizeof(regs_.R_NET_SSID),         U8},
-     {(uint8_t*)&regs_.R_NET_PASSWORD,     sizeof(regs_.R_NET_PASSWORD),     U8},
-     {(uint8_t*)&regs_.R_NET_SERVER_IP,    sizeof(regs_.R_NET_SERVER_IP),    U8},
-     {(uint8_t*)&regs_.R_NET_SERVER_PORT,  sizeof(regs_.R_NET_SERVER_PORT), U16},
-     {(uint8_t*)&regs_.R_NET_CONFIG,       sizeof(regs_.R_NET_CONFIG),       U8},
+    {{(uint8_t*)&regs_.R_NET_SSID,         sizeof(regs_.R_NET_SSID),         U8,  false}, // NVS persisted
+     {(uint8_t*)&regs_.R_NET_PASSWORD,     sizeof(regs_.R_NET_PASSWORD),     U8,  false}, // NVS persisted
+     {(uint8_t*)&regs_.R_NET_SERVER_IP,    sizeof(regs_.R_NET_SERVER_IP),    U8,  false}, // NVS persisted
+     {(uint8_t*)&regs_.R_NET_SERVER_PORT,  sizeof(regs_.R_NET_SERVER_PORT), U16,  false}, // NVS persisted
+     {(uint8_t*)&regs_.R_NET_CONFIG,       sizeof(regs_.R_NET_CONFIG),       U8,  true }, // volatile - cleared on reset
     };
 
 };

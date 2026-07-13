@@ -30,6 +30,11 @@ static constexpr uint8_t RESET_DEV_NAME_TO_DEFAULT_MASK  = 1u << 3;
 static constexpr uint8_t RESET_DEV_RST_DFU_MASK          = 1u << 5;
 static constexpr uint8_t RESET_DEV_BOOT_DEF_MASK         = 1u << 6;
 static constexpr uint8_t RESET_DEV_BOOT_EE_MASK          = 1u << 7;
+static constexpr uint8_t RESET_DEV_ALL_MASK = RESET_DEV_RST_DEF_MASK | 
+                                              RESET_DEV_RST_EE_MASK | 
+                                              RESET_DEV_SAVE_MASK | 
+                                              RESET_DEV_NAME_TO_DEFAULT_MASK | 
+                                              RESET_DEV_RST_DFU_MASK;
 
 // R_CLOCK_CONFIG (uint8_t) bit layout
 // [0] CLK_REP, [1] CLK_GEN, [3] REP_ABLE, [4] GEN_ABLE, [6] UNLOCK, [7] LOCK

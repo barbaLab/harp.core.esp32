@@ -6,6 +6,7 @@ set(HARP_SRCS
     src/harp_core.cpp
     src/harp_synchronizer.cpp
     src/network_manager.cpp
+    src/nvs_reg_storage.cpp
 )
 
 set(HARP_REQUIRES

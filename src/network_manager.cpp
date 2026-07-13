@@ -2,6 +2,7 @@
 // Handles Wi-Fi STA association and TCP client lifecycle.
 
 #include "network_manager.h"
+#include "nvs_reg_storage.h"
 
 #include <string.h>
 #include <atomic>
@@ -13,8 +14,6 @@
 #include <esp_netif.h>
 #include <esp_timer.h>
 #include <esp_log.h>
-#include <nvs.h>
-#include <nvs_flash.h>
 #include <lwip/sockets.h>
 #include <lwip/netdb.h>
 #include <lwip/inet.h>
@@ -50,15 +49,6 @@ struct CfgSnapshot {
 };
 static CfgSnapshot s_cfg{};
 
-static constexpr const char* kNvsNamespace = "harp_net";
-static constexpr const char* kNvsCfgKey = "cfg_v1";
-
-struct PersistedCfgV1 {
-    uint32_t version;
-    CfgSnapshot cfg;
-};
-
-static constexpr uint32_t kPersistVersion = 1;
 static constexpr uint32_t kTcpReconnectBaseDelayMs = 500;
 static constexpr uint32_t kTcpReconnectMaxDelayMs  = 8000;
 
@@ -80,123 +70,6 @@ static inline void apply_cfg_to_regs(const CfgSnapshot& cfg)
     s_regs->R_NET_SERVER_PORT[0] = static_cast<uint8_t>(cfg.server_port & 0xFFu);
     s_regs->R_NET_SERVER_PORT[1] = static_cast<uint8_t>((cfg.server_port >> 8) & 0xFFu);
     s_regs->R_NET_CONFIG = static_cast<uint8_t>(cfg.net_enable_bits & NET_CFG_ENABLE_MASK);
-}
-
-static bool save_cfg_to_nvs(const CfgSnapshot& cfg)
-{
-    nvs_handle_t nvs = 0;
-    esp_err_t err = nvs_open(kNvsNamespace, NVS_READWRITE, &nvs);
-    if (err != ESP_OK) {
-        ESP_LOGW(kNetMgrLogTag, "NVS open(save) failed: %s (%d)",
-                 esp_err_to_name(err),
-                 static_cast<int>(err));
-        return false;
-    }
-
-    PersistedCfgV1 persisted{};
-    persisted.version = kPersistVersion;
-    persisted.cfg = cfg;
-
-    err = nvs_set_blob(nvs, kNvsCfgKey, &persisted, sizeof(persisted));
-    if (err == ESP_OK)
-        err = nvs_commit(nvs);
-    nvs_close(nvs);
-
-    if (err != ESP_OK) {
-        ESP_LOGW(kNetMgrLogTag, "NVS save cfg_v1 failed: %s (%d)",
-                 esp_err_to_name(err),
-                 static_cast<int>(err));
-        return false;
-    }
-
-    ESP_LOGI(kNetMgrLogTag, "NVS save cfg_v1 OK");
-    return true;
-}
-
-static bool load_cfg_from_nvs(CfgSnapshot* out)
-{
-    if (out == nullptr)
-        return false;
-
-    nvs_handle_t nvs = 0;
-    esp_err_t err = nvs_open(kNvsNamespace, NVS_READONLY, &nvs);
-    if (err == ESP_ERR_NVS_NOT_FOUND) {
-        ESP_LOGI(kNetMgrLogTag, "NVS load cfg_v1 skipped: namespace/key not found");
-        return false;
-    }
-    if (err != ESP_OK) {
-        ESP_LOGW(kNetMgrLogTag, "NVS open(load) failed: %s (%d)",
-                 esp_err_to_name(err),
-                 static_cast<int>(err));
-        return false;
-    }
-
-    PersistedCfgV1 persisted{};
-    size_t blob_size = sizeof(persisted);
-    err = nvs_get_blob(nvs, kNvsCfgKey, &persisted, &blob_size);
-    nvs_close(nvs);
-
-    if (err == ESP_ERR_NVS_NOT_FOUND) {
-        ESP_LOGI(kNetMgrLogTag, "NVS load cfg_v1 skipped: key not found");
-        return false;
-    }
-    if (err != ESP_OK) {
-        ESP_LOGW(kNetMgrLogTag, "NVS load cfg_v1 failed: %s (%d)",
-                 esp_err_to_name(err),
-                 static_cast<int>(err));
-        return false;
-    }
-    if (blob_size != sizeof(persisted)) {
-        ESP_LOGW(kNetMgrLogTag,
-                 "NVS load cfg_v1 failed: blob size mismatch got=%u expected=%u",
-                 static_cast<unsigned>(blob_size),
-                 static_cast<unsigned>(sizeof(persisted)));
-        return false;
-    }
-    if (persisted.version != kPersistVersion) {
-        ESP_LOGW(kNetMgrLogTag,
-                 "NVS load cfg_v1 failed: version mismatch got=%u expected=%u",
-                 static_cast<unsigned>(persisted.version),
-                 static_cast<unsigned>(kPersistVersion));
-        return false;
-    }
-
-    *out = persisted.cfg;
-    cfg_ensure_terminated(*out);
-    ESP_LOGI(kNetMgrLogTag, "NVS load cfg_v1 OK");
-    return true;
-}
-
-static void erase_cfg_from_nvs()
-{
-    nvs_handle_t nvs = 0;
-    esp_err_t err = nvs_open(kNvsNamespace, NVS_READWRITE, &nvs);
-    if (err != ESP_OK) {
-        ESP_LOGW(kNetMgrLogTag, "NVS open(erase) failed: %s (%d)",
-                 esp_err_to_name(err),
-                 static_cast<int>(err));
-        return;
-    }
-
-    err = nvs_erase_key(nvs, kNvsCfgKey);
-    if (err == ESP_ERR_NVS_NOT_FOUND) {
-        nvs_close(nvs);
-        ESP_LOGI(kNetMgrLogTag, "NVS erase cfg_v1 skipped: key not found");
-        return;
-    }
-
-    if (err == ESP_OK)
-        err = nvs_commit(nvs);
-    nvs_close(nvs);
-
-    if (err != ESP_OK) {
-        ESP_LOGW(kNetMgrLogTag, "NVS erase cfg_v1 failed: %s (%d)",
-                 esp_err_to_name(err),
-                 static_cast<int>(err));
-        return;
-    }
-
-    ESP_LOGI(kNetMgrLogTag, "NVS erase cfg_v1 OK");
 }
 
 static inline uint32_t reconnect_delay_ms(uint32_t attempt_idx)
@@ -370,15 +243,6 @@ void init(RegValues* regs)
     s_regs = regs;
     const char* hostname = (const char*)s_regs->R_DEVICE_NAME;
 
-    // Wi-Fi stores calibration/config in NVS; initialize it first.
-    esp_err_t nvs_err = nvs_flash_init();
-    if (nvs_err == ESP_ERR_NVS_NO_FREE_PAGES ||
-        nvs_err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        nvs_err = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK(nvs_err);
-
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     s_netif_sta = esp_netif_create_default_wifi_sta();
@@ -396,16 +260,6 @@ void init(RegValues* regs)
 
     xTaskCreatePinnedToCore(network_task, "net_task", 4096, nullptr, 5, &s_task_handle, 0);
     ESP_LOGI(kNetMgrLogTag, "NetworkManager initialised");
-
-    CfgSnapshot restored{};
-    if (load_cfg_from_nvs(&restored)) {
-        apply_cfg_to_regs(restored);
-        ESP_LOGI(kNetMgrLogTag, "Restored network config from NVS");
-        if (restored.net_enable_bits & NET_CFG_ENABLE_WIFI_MASK) {
-            ESP_LOGI(kNetMgrLogTag, "Auto-applying restored network config");
-            apply();
-        }
-    }
 }
 
 void apply()
@@ -438,10 +292,6 @@ void apply()
 
     s_reconnect_enabled = true;
     clear_reconnect_policy();
-
-    if (!save_cfg_to_nvs(s_cfg)) {
-        ESP_LOGW(kNetMgrLogTag, "Proceeding without persisted config update");
-    }
 
     // (Re)configure the station
     wifi_config_t wifi_cfg{};
@@ -487,7 +337,10 @@ void disconnect()
     s_cmd = NetCmd::DISCONNECT;
     s_reconnect_enabled = false;
     clear_reconnect_policy();
-    erase_cfg_from_nvs();
+    NvsRegStorage::erase(32); // R_NET_SSID
+    NvsRegStorage::erase(33); // R_NET_PASSWORD
+    NvsRegStorage::erase(34); // R_NET_SERVER_IP
+    NvsRegStorage::erase(35); // R_NET_SERVER_PORT
     if (s_task_handle) xTaskNotifyGive(s_task_handle);
 }
 
