@@ -148,7 +148,7 @@ void save() {
     });
 }
 
-void save(uint8_t address, const uint8_t* data, uint8_t num_bytes) {
+void save(uint8_t address, const volatile uint8_t* data, uint8_t num_bytes) {
     if (data == nullptr || num_bytes == 0 || !s_ready) return;
 
     const RegSpecs* spec = lookup_persisted_spec(address);
@@ -175,14 +175,17 @@ void save(uint8_t address, const uint8_t* data, uint8_t num_bytes) {
     // preserves flash life when the same value is re-sent repeatedly.
     size_t blob_size = std::min<size_t>(num_bytes, kMaxRegBlobSize);
     uint8_t buf[kMaxRegBlobSize];
+    const uint8_t* raw = const_cast<const uint8_t*>(data);
+
     esp_err_t rerr = nvs_get_blob(nvs, key, buf, &blob_size);
-    if (rerr == ESP_OK && blob_size == num_bytes && memcmp(buf, data, num_bytes) == 0) {
+    if (rerr == ESP_OK && blob_size == num_bytes && 
+        memcmp(buf, raw, num_bytes) == 0) {
         nvs_close(nvs);
         ESP_LOGD(kNvsLogTag, "save() skipped '%s': no change", key);
         return;
     }
 
-    err = nvs_set_blob(nvs, key, data, num_bytes);
+    err = nvs_set_blob(nvs, key, raw, num_bytes);
     if (err == ESP_OK) err = nvs_commit(nvs);
     nvs_close(nvs);
 

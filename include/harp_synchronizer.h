@@ -165,7 +165,6 @@ private:
                                       void* user_data);
 
     // Transmit path (generator + repeater), timer-dispatched for accuracy.
-    void configure_tx_pin_();
     void IRAM_ATTR arm_dispatch_for_second_(uint32_t second_value);
     void prepare_tx_packet_(uint32_t second_value);
     static void IRAM_ATTR tx_dispatch_isr_(void* arg);

@@ -91,7 +91,7 @@ HarpCore::HarpCore(uint16_t who_am_i,
     // Must happen AFTER NetworkManager::init() so the regs_ struct is ready,
     // but BEFORE any Harp protocol operations expose registers to the host.
     if (NvsRegStorage::init()) {
-        NvsRegStorage::load(&regs);
+        NvsRegStorage::load();
     }
 
     set_net_save_and_connect_fn(&net_apply_from_core);
@@ -521,6 +521,7 @@ void HarpCore::update_state(bool force, op_mode_t forced_next_state)
             if ((self->regs.R_OPERATION_CTRL & OP_CTRL_HEARTBEAT_EN_MASK) != 0)
                 send_harp_reply(EVENT, HEARTBEAT);
             else if ((self->regs.R_OPERATION_CTRL & OP_CTRL_ALIVE_EN_MASK) != 0)
+                refresh_sync_backed_core_regs(8); // R_TIMESTAMP_SECOND
                 send_harp_reply(EVENT, TIMESTAMP_SECOND);
         }
     }

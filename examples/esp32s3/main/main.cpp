@@ -21,10 +21,10 @@ namespace
     constexpr uint8_t kTag[] = "example";
 
     // Set true to lock Harp time to an external sync pulse source.
-    constexpr bool kEnableUartSync = false;
+    constexpr bool kEnableUartSync = true;
     constexpr uart_port_t kSyncUartPort = UART_NUM_1;
-    constexpr gpio_num_t kSyncUartRxPin = GPIO_NUM_4;
-    constexpr gpio_num_t kSyncUartTxPin = GPIO_NUM_5;
+    constexpr gpio_num_t kSyncUartRxPin = GPIO_NUM_18;
+    constexpr gpio_num_t kSyncUartTxPin = GPIO_NUM_17;
 
     // Keep this low to preserve USB/Harp responsiveness.
     constexpr TickType_t kCoreLoopDelayTicks = 1;
@@ -67,7 +67,7 @@ extern "C" void app_main(void)
             CLOCK_CFG_REP_ABLE_MASK |
             CLOCK_CFG_GEN_ABLE_MASK;
         sync_cfg.default_mode_bits =
-            CLOCK_CFG_CLK_REP_MASK; // start as repeater, not generator
+            CLOCK_CFG_CLK_GEN_MASK; // start as generator
         auto &sync = HarpSynchronizer::init(sync_cfg);
         HarpCore::set_synchronizer(&sync);
         ESP_LOGI(kMainLogTag, "UART synchronizer enabled on uart=%d rx_pin=%u",

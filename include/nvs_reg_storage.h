@@ -40,7 +40,7 @@ bool is_ready();
  *
  * \param regs Unused; kept for backward-compatible call sites.
  */
-void load(RegValues* regs);
+void load();
 
 /**
  * \brief Persist all non-volatile register values from the live Registers
@@ -64,7 +64,7 @@ void save();
  * \param data Pointer to the raw register bytes (size matches num_bytes).
  * \param num_bytes Number of bytes for this register.
  */
-void save(uint8_t address, volatile uint8_t* data, uint8_t num_bytes);
+void save(uint8_t address, const volatile uint8_t* data, uint8_t num_bytes);
 
 /**
  * \brief Erase all non-volatile register entries from NVS (factory reset).

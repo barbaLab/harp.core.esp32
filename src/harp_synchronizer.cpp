@@ -40,7 +40,7 @@ HarpSynchronizer::HarpSynchronizer(const Config& config)
     io_cfg.pull_up_en = GPIO_PULLUP_DISABLE;
     io_cfg.pull_down_en = GPIO_PULLDOWN_DISABLE;
     io_cfg.intr_type = config_.hw_timestamp_enabled ? GPIO_INTR_NEGEDGE : GPIO_INTR_DISABLE;
-    gpio_config(&io_cfg);
+    ESP_ERROR_CHECK(gpio_config(&io_cfg));
 
     if (config_.hw_timestamp_enabled) {
         esp_err_t gpio_isr_ret = gpio_install_isr_service(ESP_INTR_FLAG_IRAM);
@@ -57,17 +57,17 @@ HarpSynchronizer::HarpSynchronizer(const Config& config)
     uart_cfg.stop_bits = UART_STOP_BITS_1;
     uart_cfg.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
     uart_cfg.source_clk = UART_SCLK_DEFAULT;
-    uart_param_config(config_.uart_id, &uart_cfg);
+    ESP_ERROR_CHECK(uart_param_config(config_.uart_id, &uart_cfg));
 
     // Wire RX always; wire TX only if this board can generate or repeat.
     const bool tx_capable = repeater_capable() || generator_capable();
-    uart_set_pin(config_.uart_id,
+    ESP_ERROR_CHECK(uart_set_pin(config_.uart_id,
                  tx_capable ? (int)config_.sync_tx_gpio : UART_PIN_NO_CHANGE,
                  (int)config_.sync_rx_gpio,
                  UART_PIN_NO_CHANGE,
-                 UART_PIN_NO_CHANGE);
+                 UART_PIN_NO_CHANGE));
 
-    uart_driver_install(config_.uart_id, 256, tx_capable ? 256 : 0, 0, NULL, 0);
+    ESP_ERROR_CHECK(uart_driver_install(config_.uart_id, 256, tx_capable ? 256 : 0, 0, NULL, 0));
     uart_set_rx_full_threshold(config_.uart_id, 1);
     uart_set_rx_timeout(config_.uart_id, 1);
     uart_enable_rx_intr(config_.uart_id);
@@ -93,14 +93,14 @@ HarpSynchronizer::HarpSynchronizer(const Config& config)
 
     // Configure TX timer if this board can generate or repeat.
     if (tx_capable) {
-        configure_tx_pin_();
         esp_timer_create_args_t timer_args = {};
         timer_args.callback = &HarpSynchronizer::tx_dispatch_isr_;
         timer_args.arg = nullptr;
         timer_args.dispatch_method = ESP_TIMER_ISR;
         timer_args.name = "harp_sync_tx";
-        esp_timer_create(&timer_args, &tx_timer_);
+        ESP_ERROR_CHECK(esp_timer_create(&timer_args, &tx_timer_));
 
+        tx_pin_ready_ = true;
         // Kick off generator mode immediately if it was requested by default.
         on_clock_config_applied_(0, sanitized);
     }
@@ -299,18 +299,21 @@ void HarpSynchronizer::uart_rx_callback()
             case WAIT_HEADER_0:
                 if (new_byte == 0xAA) { self->state_ = WAIT_HEADER_1; }
                 else { self->reset_capture_metadata_(); self->state_ = WAIT_HEADER_0; }
+                ESP_LOGD("HarpSynchronizer", "UART RX: 0x%02X, state=%d", new_byte, self->state_);
                 break;
             case WAIT_HEADER_1:
                 if (new_byte == 0xAF) { self->state_ = WAIT_SEC_0; }
                 else { self->reset_capture_metadata_(); self->state_ = WAIT_HEADER_0; }
+                ESP_LOGD("HarpSynchronizer", "UART RX: 0x%02X, state=%d", new_byte, self->state_);
                 break;
-            case WAIT_SEC_0: self->sync_data_[0] = new_byte; self->state_ = WAIT_SEC_1; break;
-            case WAIT_SEC_1: self->sync_data_[1] = new_byte; self->state_ = WAIT_SEC_2; break;
-            case WAIT_SEC_2: self->sync_data_[2] = new_byte; self->state_ = WAIT_SEC_3; break;
+            case WAIT_SEC_0: self->sync_data_[0] = new_byte; self->state_ = WAIT_SEC_1; ESP_LOGD("HarpSynchronizer", "UART RX: 0x%02X, state=%d", new_byte, self->state_); break;
+            case WAIT_SEC_1: self->sync_data_[1] = new_byte; self->state_ = WAIT_SEC_2; ESP_LOGD("HarpSynchronizer", "UART RX: 0x%02X, state=%d", new_byte, self->state_); break;
+            case WAIT_SEC_2: self->sync_data_[2] = new_byte; self->state_ = WAIT_SEC_3; ESP_LOGD("HarpSynchronizer", "UART RX: 0x%02X, state=%d", new_byte, self->state_); break;
             case WAIT_SEC_3:
                 self->sync_data_[3] = new_byte;
                 self->state_ = FRAME_COMPLETE;
                 self->new_timestamp_ = true;
+                ESP_LOGD("HarpSynchronizer", "UART RX: 0x%02X, state=%d", new_byte, self->state_);
                 break;
             case FRAME_COMPLETE: break;
         }
@@ -322,6 +325,7 @@ void HarpSynchronizer::uart_rx_callback()
         self->new_timestamp_ = false;
         self->state_ = WAIT_HEADER_0;
         self->reset_capture_metadata_();
+        ESP_LOGD("HarpSynchronizer", "UART RX: frame complete but clock is locked; ignoring");
         return;
     }
 
@@ -375,18 +379,6 @@ void HarpSynchronizer::uart_rx_callback()
 // Transmit path: generator + repeater, timer-dispatched UART FIFO write.
 // ---------------------------------------------------------------------
 
-void HarpSynchronizer::configure_tx_pin_()
-{
-    gpio_config_t io_cfg = {};
-    io_cfg.pin_bit_mask = (1ULL << config_.sync_tx_gpio);
-    io_cfg.mode = GPIO_MODE_OUTPUT;
-    io_cfg.pull_up_en = GPIO_PULLUP_DISABLE;
-    io_cfg.pull_down_en = GPIO_PULLDOWN_DISABLE;
-    io_cfg.intr_type = GPIO_INTR_DISABLE;
-    gpio_config(&io_cfg);
-    tx_pin_ready_ = true;
-}
-
 void HarpSynchronizer::on_clock_config_applied_(uint8_t /*old_cfg*/, uint8_t new_cfg)
 {
     const bool gen_on = (new_cfg & CLOCK_CFG_CLK_GEN_MASK) != 0;
@@ -396,9 +388,11 @@ void HarpSynchronizer::on_clock_config_applied_(uint8_t /*old_cfg*/, uint8_t new
         // Kick off periodic generation from the next whole second.
         const uint32_t next_second = timestamp_second() + 1U;
         arm_dispatch_for_second_(next_second);
+        ESP_LOGD("HarpSynchronizer", "Generator mode enabled; next second=%u", next_second);
     } else if (!gen_on && generator_running_) {
         generator_running_ = false;
         esp_timer_stop(tx_timer_);
+        ESP_LOGD("HarpSynchronizer", "Generator mode disabled");
     }
 }
 

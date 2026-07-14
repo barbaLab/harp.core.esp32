@@ -22,9 +22,9 @@ namespace
     constexpr uint8_t kTag[] = "example-bt-log";
 
     // Set true to lock Harp time to an external sync pulse source.
-    constexpr bool kEnableUartSync = false;
-    constexpr uart_port_t kSyncUartPort = UART_NUM_1;
-    constexpr uint8_t kSyncUartRxPin = 4;
+    constexpr bool kEnableUartSync = true;
+    constexpr uart_port_t kSyncUartPort = UART_NUM_2;
+    constexpr gpio_num_t kSyncUartRxPin = GPIO_NUM_2;
 
     // Keep this low to preserve USB/Harp responsiveness.
     constexpr TickType_t kCoreLoopDelayTicks = 1;
@@ -66,7 +66,14 @@ extern "C" void app_main(void)
 
     if (kEnableUartSync)
     {
-        auto &sync = HarpSynchronizer::init(kSyncUartPort, kSyncUartRxPin);
+        HarpSynchronizer::Config sync_cfg = {};
+        sync_cfg.uart_id = kSyncUartPort;
+        sync_cfg.sync_rx_gpio = kSyncUartRxPin;
+        sync_cfg.hw_timestamp_enabled = true;
+        sync_cfg.capability_bits = 0;
+        sync_cfg.default_mode_bits = 0;
+
+        auto &sync = HarpSynchronizer::init(sync_cfg);
         HarpCore::set_synchronizer(&sync);
         ESP_LOGI(kMainLogTag, "UART synchronizer enabled on uart=%d rx_pin=%u",
                  static_cast<int>(kSyncUartPort), static_cast<unsigned>(kSyncUartRxPin));
