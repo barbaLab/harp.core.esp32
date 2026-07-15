@@ -30,6 +30,19 @@ bool init();
 bool is_ready();
 
 /**
+ * \brief Restore a single non-volatile register value from NVS into the
+ * live Registers block (via HarpCore::reg_address_to_specs()).
+ *
+ * Only registers flagged as non-volatile are actually read; writes to
+ * volatile or unknown addresses are silently ignored. Returns true on
+ * success, false if the address is invalid, volatile, or the persisted
+ * key is missing/corrupted (in which case the register keeps its default).
+ *
+ * \param address Register address per the Harp protocol spec.
+ */
+bool load(uint8_t address);
+
+/**
  * \brief Restore non-volatile register values from NVS directly into the
  * live Registers singleton (via HarpCore::reg_address_to_specs()).
  *
@@ -37,8 +50,6 @@ bool is_ready();
  * fields retain whatever value they currently hold (typically the
  * constructor defaults). Call AFTER HarpCore's Registers block is
  * constructed but BEFORE exposing registers to the Harp protocol layer.
- *
- * \param regs Unused; kept for backward-compatible call sites.
  */
 void load();
 

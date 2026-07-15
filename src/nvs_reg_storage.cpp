@@ -9,9 +9,9 @@
 //    is the single source of truth for register layout (core + core
 //    extension banks). This avoids duplicating/mis-indexing lookup tables
 //    and avoids dangling pointers from constructing temporary Registers().
-//  - load()/erase() open ONE handle for the whole operation instead of
-//    one handle per register (previous version re-opened per register and
-//    aborted the entire load on the first missing namespace).
+//  - load() and save() iterates over all persisted registers and delegates each to
+//    load(address) and save(address, data, num_bytes) respectively. Individual register loads/stores can fail independently without
+//    aborting the whole operation.
 
 #include "nvs_reg_storage.h"
 
@@ -92,52 +92,74 @@ bool init(){
 
 bool is_ready() { return s_ready; }
 
-void load() {
-    if (!s_ready) {
-        ESP_LOGW(kNvsLogTag, "load() skipped: storage not initialised");
-        return;
-    }
+/**
+ * \brief Load a single non-volatile register from NVS into the live Registers block.
+ *
+ * Opens its own NVS handle, looks up the spec via HarpCore::reg_address_to_specs(),
+ * and copies the persisted blob back to the register's base_ptr if found.
+ * Returns true on success (register restored), false if the address is invalid,
+ * volatile, or the key is missing/corrupted (in which case the register keeps its default).
+ */
+bool load(uint8_t address) {
+    if (!s_ready) return false;
+
+    const RegSpecs* spec = lookup_persisted_spec(address);
+    if (spec == nullptr) return false;  // volatile / unknown -> skip
 
     nvs_handle_t nvs = 0;
     esp_err_t err = open_nvs(&nvs, false);
-    if (err == ESP_ERR_NVS_NOT_FOUND) {
-        ESP_LOGI(kNvsLogTag, "load(): no persisted data yet (first boot)");
-        return;
-    }
-    if (err != ESP_OK) {
-        ESP_LOGW(kNvsLogTag, "load() open failed: %s (%d)",
-                 esp_err_to_name(err), static_cast<int>(err));
-        return;
-    }
-
-    for_each_persisted_reg([&](uint8_t address, const RegSpecs& spec) {
+    if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
         char key[24];
         make_key(address, key, sizeof(key));
+        ESP_LOGW(kNvsLogTag, "load(addr=0x%02X): open failed: %s (%d)",
+                 address, esp_err_to_name(err), static_cast<int>(err));
+        return false;
+    }
 
-        size_t blob_size = std::min<size_t>(spec.num_bytes, kMaxRegBlobSize);
-        uint8_t buf[kMaxRegBlobSize];
-        esp_err_t gerr = nvs_get_blob(nvs, key, buf, &blob_size);
+    char key[24];
+    make_key(address, key, sizeof(key));
 
-        if (gerr == ESP_ERR_NVS_NOT_FOUND) {
-            return;  // no persisted value for this register; keep default
-        }
-        if (gerr != ESP_OK) {
-            ESP_LOGW(kNvsLogTag, "load() failed for key '%s': %s (%d)",
-                     key, esp_err_to_name(gerr), static_cast<int>(gerr));
-            return;
-        }
-        if (blob_size != spec.num_bytes) {
-            ESP_LOGW(kNvsLogTag, "load() size mismatch for key '%s': got=%u expected=%u",
-                     key, static_cast<unsigned>(blob_size),
-                     static_cast<unsigned>(spec.num_bytes));
-            return;
-        }
+    size_t blob_size = std::min<size_t>(spec->num_bytes, kMaxRegBlobSize);
+    uint8_t buf[kMaxRegBlobSize];
+    esp_err_t gerr = nvs_get_blob(nvs, key, buf, &blob_size);
 
-        memcpy((void*)spec.base_ptr, buf, spec.num_bytes);
-        ESP_LOGD(kNvsLogTag, "load() restored key '%s' (addr=0x%02X)", key, address);
-    });
+    if (gerr == ESP_ERR_NVS_NOT_FOUND) {
+        // No persisted value for this register; keep the default.
+        return false;
+    }
+    if (gerr != ESP_OK) {
+        ESP_LOGW(kNvsLogTag, "load(addr=0x%02X): get_blob failed: %s (%d)",
+                 address, esp_err_to_name(gerr), static_cast<int>(gerr));
+        nvs_close(nvs);
+        return false;
+    }
+    if (blob_size != spec->num_bytes) {
+        ESP_LOGW(kNvsLogTag, "load(addr=0x%02X): size mismatch got=%u expected=%u",
+                 address, static_cast<unsigned>(blob_size),
+                 static_cast<unsigned>(spec->num_bytes));
+        nvs_close(nvs);
+        return false;
+    }
 
+    memcpy((void*)spec->base_ptr, buf, spec->num_bytes);
+    ESP_LOGD(kNvsLogTag, "load(addr=0x%02X): restored '%s' (%u bytes)",
+             address, key, static_cast<unsigned>(spec->num_bytes));
     nvs_close(nvs);
+    return true;
+}
+
+/**
+ * \brief Restore all non-volatile registers from NVS into the live Registers block.
+ */
+void load() {
+    if (!s_ready) {
+        ESP_LOGW(kNvsLogTag, "load(): storage not initialised");
+        return;
+    }
+
+    for_each_persisted_reg([&](uint8_t address, const RegSpecs&) {
+        load(address);
+    });
 }
 
 void save() {

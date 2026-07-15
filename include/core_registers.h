@@ -163,10 +163,10 @@ struct Registers
 
     // Core transport extension lookup table for NET registers(vendor/app space).
     const RegSpecs core_extension_address_to_specs[CORE_EXTENSION_REG_COUNT] =
-    {{(uint8_t*)&regs_.R_NET_SSID,                  sizeof(regs_.R_NET_SSID),                   U8, true},
-     {(uint8_t*)&regs_.R_NET_PASSWORD,              sizeof(regs_.R_NET_PASSWORD),               U8, true},
-     {(uint8_t*)&regs_.R_NET_CONTROLLER_ENDPOINT,   sizeof(regs_.R_NET_CONTROLLER_ENDPOINT),    U8, true},
-     {(uint8_t*)&regs_.R_NET_CONFIG,                sizeof(regs_.R_NET_CONFIG),                 U8, true},
+    {{(uint8_t*)&regs_.R_NET_SSID,                  sizeof(regs_.R_NET_SSID),                   U8, false},
+     {(uint8_t*)&regs_.R_NET_PASSWORD,              sizeof(regs_.R_NET_PASSWORD),               U8, false},
+     {(uint8_t*)&regs_.R_NET_CONTROLLER_ENDPOINT,   sizeof(regs_.R_NET_CONTROLLER_ENDPOINT),    U8, false},
+     {(uint8_t*)&regs_.R_NET_CONFIG,                sizeof(regs_.R_NET_CONFIG),                 U8, false},
     };
 
 };
