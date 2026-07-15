@@ -677,8 +677,24 @@ void apply()
     // Ensure null-termination for safety when passing to C APIs.
     cfg_ensure_terminated(s_cfg);
 
-    // Keep the password out of register-backed RAM after it is consumed.
-    memset((void*)s_regs->R_NET_PASSWORD, 0, sizeof(s_regs->R_NET_PASSWORD));
+    if (s_cfg.password[0] != '\0')
+    {
+        // Keep the password out of register-backed RAM after it is consumed.
+        memset((void*)s_regs->R_NET_PASSWORD, 0, sizeof(s_regs->R_NET_PASSWORD));
+    }
+    else
+    {
+        CfgSnapshot restored{};
+        if (load_cfg_from_nvs(&restored))
+        {
+            ESP_LOGI(kNetMgrLogTag, "No password provided; using persisted password");
+            memcpy(s_cfg.password, restored.password, sizeof(s_cfg.password));
+        }
+        else
+        {
+            ESP_LOGW(kNetMgrLogTag, "No password provided and no persisted password found");
+        }
+    }
 
     s_reconnect_enabled = true;
     clear_reconnect_policy();
