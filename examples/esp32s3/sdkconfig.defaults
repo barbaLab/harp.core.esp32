@@ -1,8 +1,10 @@
 # Set the build target to ESP32.
 CONFIG_IDF_TARGET="esp32s3"
 
-# Enable TinyUSB and CDC
-CONFIG_TINYUSB_ENABLED=y
+# FreeRTOS needs a faster loop to reduce the messaging response time to a minimum and stay consistent with sync timing
+CONFIG_FREERTOS_HZ=1000
+
+# Enable TinyUSB CDC transport over USB.
 CONFIG_TINYUSB_CDC_ENABLED=y
 
 # Log levels for various components.
@@ -12,7 +14,5 @@ CONFIG_LOG_DEFAULT_LEVEL_VERBOSE=y
 CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
 
 # Enable ISR dispatch method for esp_timer, used for sync out during generator or repeater operation.
+# FIXME: this should be device-dependent and defined compiler-time, but for now we just enable it for all ESP32 targets.
 CONFIG_ESP_TIMER_SUPPORTS_ISR_DISPATCH_METHOD=y
-
-# FreeRTOS needs a faster loop to reduce the messaging response time to a minimum and stay consistent with sync timing
-CONFIG_FREERTOS_HZ=1000

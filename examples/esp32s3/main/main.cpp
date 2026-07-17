@@ -63,11 +63,9 @@ extern "C" void app_main(void)
         sync_cfg.sync_rx_gpio = kSyncUartRxPin;
         sync_cfg.sync_tx_gpio = kSyncUartTxPin; // needed for repeater/generator variant
         sync_cfg.hw_timestamp_enabled = true;
-        sync_cfg.capability_bits =
-            CLOCK_CFG_REP_ABLE_MASK |
-            CLOCK_CFG_GEN_ABLE_MASK;
-        sync_cfg.default_mode_bits =
-            CLOCK_CFG_CLK_GEN_MASK; // start as generator
+        sync_cfg.capability_bits = CLOCK_CFG_REP_ABLE_MASK | CLOCK_CFG_GEN_ABLE_MASK;
+        sync_cfg.default_mode_bits = CLOCK_CFG_CLK_GEN_MASK; // start as generator
+
         auto &sync = HarpSynchronizer::init(sync_cfg);
         HarpCore::set_synchronizer(&sync);
         ESP_LOGI(kMainLogTag, "UART synchronizer enabled on uart=%d rx_pin=%u",
