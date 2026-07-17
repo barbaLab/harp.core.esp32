@@ -8,21 +8,41 @@
 #include <nvs.h>
 #include <nvs_flash.h>
 
-static const char* kHarpCoreLogTag = "HarpCore";
+#ifdef CONFIG_HARP_TRANSPORT_USB
+    #include <tinyusb.h>
+    #include <tinyusb_default_config.h>
+#endif
+    #ifdef CONFIG_HARP_TRANSPORT_UART
+    #include <transport/uart/uart_bridge.h>
+#endif
 
-namespace {
-
-void net_apply_from_core()
+bool HarpCore::is_connected()
 {
-    NetworkManager::apply();
+    #ifdef CONFIG_HARP_TRANSPORT_USB
+        bool usb_connected = tud_cdc_connected();
+    #elif defined(CONFIG_HARP_TRANSPORT_UART)
+        bool usb_connected = UartBridge::connected();
+    #else
+        bool usb_connected = false;
+    #endif
+
+    return usb_connected || NetworkManager::is_tcp_connected();
 }
 
-void net_disconnect_from_core()
+namespace
 {
-    NetworkManager::disconnect();
-}
+    static const char* kHarpCoreLogTag = "HarpCore";
 
-} // namespace
+    void net_apply_from_core()
+    {
+        NetworkManager::apply();
+    }
+
+    void net_disconnect_from_core()
+    {
+        NetworkManager::disconnect();
+    }
+}
 
 HarpCore& HarpCore::init(uint16_t who_am_i,
                          uint8_t hw_version_major, uint8_t hw_version_minor,
@@ -518,11 +538,12 @@ void HarpCore::update_state(bool force, op_mode_t forced_next_state)
         if ((next_state == ACTIVE) && !is_muted())
         {
             self->refresh_heartbeat_register();
-            if ((self->regs.R_OPERATION_CTRL & OP_CTRL_HEARTBEAT_EN_MASK) != 0)
+            if ((self->regs.R_OPERATION_CTRL & OP_CTRL_HEARTBEAT_EN_MASK) != 0) {
                 send_harp_reply(EVENT, HEARTBEAT);
-            else if ((self->regs.R_OPERATION_CTRL & OP_CTRL_ALIVE_EN_MASK) != 0)
+            } else if ((self->regs.R_OPERATION_CTRL & OP_CTRL_ALIVE_EN_MASK) != 0) {
                 refresh_sync_backed_core_regs(8); // R_TIMESTAMP_SECOND
                 send_harp_reply(EVENT, TIMESTAMP_SECOND);
+            }
         }
     }
 }

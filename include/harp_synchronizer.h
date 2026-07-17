@@ -166,7 +166,7 @@ private:
 
     // Transmit path (generator + repeater), timer-dispatched for accuracy.
     void IRAM_ATTR arm_dispatch_for_second_(uint32_t second_value);
-    void prepare_tx_packet_(uint32_t second_value);
+    void IRAM_ATTR prepare_tx_packet_(uint32_t second_value);
     static void IRAM_ATTR tx_dispatch_isr_(void* arg);
     void on_clock_config_applied_(uint8_t old_cfg, uint8_t new_cfg);
 

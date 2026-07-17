@@ -10,6 +10,7 @@ set(HARP_SRCS
 )
 
 set(HARP_REQUIRES
+    esp_driver_gpio
     esp_driver_uart
     esp_driver_rmt
     esp_timer
@@ -21,19 +22,16 @@ set(HARP_REQUIRES
     lwip
     nvs_flash
     efuse
-    driver
 )
 
 set(HARP_INCLUDE_DIRS "include")
 
-list(APPEND HARP_REQUIRES bt)
 if(CONFIG_BT_ENABLED)
     list(APPEND HARP_SRCS src/bt_log_bridge.c)
 endif()
 
 if(CONFIG_HARP_TRANSPORT_USB)
     list(APPEND HARP_SRCS src/transport/usb_descriptors.c)
-    list(APPEND HARP_REQUIRES esp_tinyusb)
     list(APPEND HARP_INCLUDE_DIRS "include/transport/usb")
 endif()
 
@@ -47,6 +45,14 @@ idf_component_register(
     INCLUDE_DIRS  ${HARP_INCLUDE_DIRS}
     REQUIRES      ${HARP_REQUIRES}
 )
+
+if (CONFIG_BT_ENABLED)
+    idf_component_optional_requires(PUBLIC bt)
+endif()
+
+if(CONFIG_HARP_TRANSPORT_USB)
+    idf_component_optional_requires(PUBLIC esp_tinyusb)
+endif()
 
 # # ESP-IDF adds -Wno-old-style-declaration (C-only) to all compile units including
 # # C++, and -fuse-cxa-atexit (C++-only) to all units including C. With -Werror these

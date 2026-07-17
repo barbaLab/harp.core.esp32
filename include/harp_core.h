@@ -6,14 +6,6 @@
 #include <harp_synchronizer.h>
 #include <network_manager.h>
 
-#ifdef CONFIG_HARP_TRANSPORT_USB
-#include <tinyusb.h>
-#include <tinyusb_default_config.h>
-#endif
-#ifdef CONFIG_HARP_TRANSPORT_UART
-#include <transport/uart/uart_bridge.h>
-#endif
-
 #include <cstring> // for memcpy
 #include <utility> // for std::to_underlying
 
@@ -146,18 +138,7 @@ public:
     /**
      * \brief Returns true if any host is connected (USB CDC or TCP).
      */
-    static inline bool is_connected()
-    {
-        #ifdef CONFIG_HARP_TRANSPORT_USB
-                bool usb_connected = tud_cdc_connected();
-        #elif defined(CONFIG_HARP_TRANSPORT_UART)
-                bool usb_connected = UartBridge::connected();
-        #else
-                bool usb_connected = false;
-        #endif
-
-        return usb_connected || NetworkManager::is_tcp_connected();
-    }
+    static inline bool is_connected();
 
     static inline bool events_enabled()
     {return self->get_op_mode() == ACTIVE;}

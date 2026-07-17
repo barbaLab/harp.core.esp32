@@ -245,7 +245,7 @@ void HarpSynchronizer::reset_capture_metadata_()
     rmt_frame_duration_us_ = 0;
 }
 
-void IRAM_ATTR HarpSynchronizer::gpio_sync_edge_isr(void* /*arg*/)
+void HarpSynchronizer::gpio_sync_edge_isr(void* /*arg*/)
 {
     if (self == nullptr || !self->config_.hw_timestamp_enabled) return;
     if (self->state_ == WAIT_HEADER_0 && !self->frame_start_pending_) {
@@ -396,7 +396,7 @@ void HarpSynchronizer::on_clock_config_applied_(uint8_t /*old_cfg*/, uint8_t new
     }
 }
 
-void IRAM_ATTR HarpSynchronizer::prepare_tx_packet_(uint32_t second_value)
+void HarpSynchronizer::prepare_tx_packet_(uint32_t second_value)
 {
     tx_packet_[2] = (uint8_t)(second_value & 0xFF);
     tx_packet_[3] = (uint8_t)((second_value >> 8) & 0xFF);
@@ -404,7 +404,7 @@ void IRAM_ATTR HarpSynchronizer::prepare_tx_packet_(uint32_t second_value)
     tx_packet_[5] = (uint8_t)((second_value >> 24) & 0xFF);
 }
 
-void IRAM_ATTR HarpSynchronizer::arm_dispatch_for_second_(uint32_t second_value)
+void HarpSynchronizer::arm_dispatch_for_second_(uint32_t second_value)
 {
     if (!tx_pin_ready_) return;
 
@@ -430,7 +430,7 @@ void IRAM_ATTR HarpSynchronizer::arm_dispatch_for_second_(uint32_t second_value)
     }
 }
 
-void IRAM_ATTR HarpSynchronizer::tx_dispatch_isr_(void* /*arg*/)
+void HarpSynchronizer::tx_dispatch_isr_(void* /*arg*/)
 {
     if (self == nullptr) return;
 
