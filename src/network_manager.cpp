@@ -2,6 +2,7 @@
 // Handles Wi-Fi STA association and TCP client lifecycle.
 
 #include "network_manager.h"
+#include "nvs_reg_storage.h"
 
 #include <string.h>
 #include <atomic>
@@ -47,10 +48,6 @@ struct CfgSnapshot {
     uint8_t  net_enable_bits;
 };
 static CfgSnapshot s_cfg{};
-
-// Tracks what was last successfully written to NVS so we can skip redundant writes.
-static bool         s_nvs_dirty = false;
-static CfgSnapshot  s_nvs_saved{};
 
 static constexpr const char* kNvsNamespace = "harp_net";
 static constexpr const char* kNvsCfgKey = "cfg_v1";
@@ -314,10 +311,10 @@ static bool load_cfg_from_nvs(CfgSnapshot* out)
 
 static void erase_cfg_from_nvs()
 {
-    NvsRegStorage::erase(static_cast<uint8_t>(R_NET_SSID));
-    NvsRegStorage::erase(static_cast<uint8_t>(R_NET_PASSWORD));
-    NvsRegStorage::erase(static_cast<uint8_t>(R_NET_CONTROLLER_ENDPOINT));
-    NvsRegStorage::erase(static_cast<uint8_t>(R_NET_CONFIG));
+    NvsRegStorage::erase(static_cast<uint8_t>(NET_SSID));
+    NvsRegStorage::erase(static_cast<uint8_t>(NET_PASSWORD));
+    NvsRegStorage::erase(static_cast<uint8_t>(NET_CONTROLLER_ENDPOINT));
+    NvsRegStorage::erase(static_cast<uint8_t>(NET_CONFIG));
 
     ESP_LOGI(kNetMgrLogTag, "NVS erase network registers OK");
 }
