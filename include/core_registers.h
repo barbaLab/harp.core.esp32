@@ -70,32 +70,32 @@ enum RegName : uint8_t
 #pragma pack(push, 1)
 struct RegValues
 {
-    const uint16_t R_WHO_AM_I;
-    const uint8_t R_HW_VERSION_H;
-    const uint8_t R_HW_VERSION_L;
-    const uint8_t R_ASSEMBLY_VERSION;
-    const uint8_t R_CORE_VERSION_H;
-    const uint8_t R_CORE_VERSION_L ;
-    const uint8_t R_FW_VERSION_H;
-    const uint8_t R_FW_VERSION_L;
-    volatile uint32_t R_TIMESTAMP_SECOND;
-    volatile uint16_t R_TIMESTAMP_MICRO;
-    volatile uint8_t R_OPERATION_CTRL;
-    volatile uint8_t R_RESET_DEV;
-    volatile char R_DEVICE_NAME[25];
-    volatile uint16_t R_SERIAL_NUMBER;
-    volatile uint8_t R_CLOCK_CONFIG;
-    volatile uint8_t R_TIMESTAMP_OFFSET;
-    uint8_t R_UID[16];
-    uint8_t R_TAG[8];
-    volatile uint16_t R_HEARTBEAT;
-    uint8_t R_VERSION[32];
+    const uint16_t      R_WHO_AM_I;
+    const uint8_t       R_HW_VERSION_H;
+    const uint8_t       R_HW_VERSION_L;
+    const uint8_t       R_ASSEMBLY_VERSION;
+    const uint8_t       R_CORE_VERSION_H;
+    const uint8_t       R_CORE_VERSION_L ;
+    const uint8_t       R_FW_VERSION_H;
+    const uint8_t       R_FW_VERSION_L;
+    volatile uint32_t   R_TIMESTAMP_SECOND;
+    volatile uint16_t   R_TIMESTAMP_MICRO;
+    volatile uint8_t    R_OPERATION_CTRL;
+    volatile uint8_t    R_RESET_DEV;
+    volatile char       R_DEVICE_NAME[25];
+    volatile uint16_t   R_SERIAL_NUMBER;
+    volatile uint8_t    R_CLOCK_CONFIG;
+    volatile uint8_t    R_TIMESTAMP_OFFSET;
+    uint8_t             R_UID[16];
+    uint8_t             R_TAG[8];
+    volatile uint16_t   R_HEARTBEAT;
+    uint8_t             R_VERSION[32];
 
     // Core transport-extension registers (not part of standard core dump/map).
-    volatile char     R_NET_SSID[32];
-    volatile char     R_NET_PASSWORD[64];
-    volatile uint8_t  R_NET_CONTROLLER_ENDPOINT[18];
-    volatile uint8_t  R_NET_CONFIG;
+    volatile char       R_NET_SSID[32];
+    volatile char       R_NET_PASSWORD[64];
+    volatile uint8_t    R_NET_CONTROLLER_ENDPOINT[18];
+    volatile uint8_t    R_NET_CONFIG;
     // R_NET_CONFIG byte layout
     // bits [1:0] = enable  (bit0=wifi, bit1=tcp)
     // bits [5:2] = status  (bit2=cfg_valid, bit3=wifi_up, bit4=ip_ok, bit5=tcp_conn)

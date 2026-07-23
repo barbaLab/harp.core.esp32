@@ -104,15 +104,15 @@ HarpCore::HarpCore(uint16_t who_am_i,
     }
     ESP_ERROR_CHECK(nvs_err);
 
-    // Core-native network transport wiring.
-    NetworkManager::init(&regs);
-
     // Restore non-volatile register values from NVS flash (if any exist).
     // Must happen AFTER NetworkManager::init() so the regs_ struct is ready,
     // but BEFORE any Harp protocol operations expose registers to the host.
     if (NvsRegStorage::init()) {
         NvsRegStorage::load();
     }
+
+    // Core-native network transport wiring.
+    NetworkManager::init(&regs);
 
     set_net_save_and_connect_fn(&net_apply_from_core);
     set_net_clear_fn(&net_disconnect_from_core);
