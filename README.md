@@ -1,172 +1,138 @@
-# harp.core.esp32
+# Harp Core for ESP32
 
-An ESP32-S3 Harp Core implementation that uses ESP-IDF and TinyUSB to serve as the basis of a custom Harp device.
+`harp.core.esp32` is an ESP-IDF component that implements the Harp binary protocol on Espressif targets. It provides the standard Harp core registers, application-register dispatch, timestamping and synchronization, persistent core configuration, and optional outbound TCP transport.
 
-## Using this Library from an App Repo
+The component supports two host transports:
 
-This repository is intended to be consumed by application-specific firmware repos,
-using the same reusable core/app split used across Harp core projects.
+- native USB CDC on ESP32-S2 and ESP32-S3;
+- UART on all supported ESP32 targets.
 
-The core component lives in `src/` and can be referenced as a Component Manager
-git dependency from an app project's `idf_component.yml`.
+TCP can run alongside either transport. Replies are returned through the transport that supplied the request; unsolicited events are sent to every connected transport.
 
-Example (`<app-repo>/main/idf_component.yml`):
+## Status and compatibility
 
-```yaml
-dependencies:
-	harp_core_esp32:
-		git: https://github.com/barbaLab/harp.core.esp32.git
-		path: src
-		version: main
-```
+| Item | Current value |
+| --- | --- |
+| Component version | `0.1.0` |
+| Harp protocol version | `1.13.0` |
+| Framework | ESP-IDF `>= 6.0` |
+| Language | C++ with C-compatible application callbacks |
+| USB dependency | `espressif/esp_tinyusb >= 2.0.0` on ESP32-S2/S3 |
+| Application register start | `36` |
 
-In the app repo:
-
-1. Keep app-specific registers and handlers in the app repo (not in this repo).
-2. Initialize `HarpCApp` (or another `HarpCore`-derived class) in the app repo's
-	 `app_main`.
-3. Call `run()` periodically in the app task loop.
+This is an early component release. Review [known limitations](#known-limitations) before deploying it in unattended experiments.
 
 ## Features
 
-* Parsing incoming Harp messages.
-* Dispatching messages to the appropriate register handlers.
-* Sending Harp-compliant timestamped replies.
-* Handling Harp messages over both TinyUSB CDC and Wi-Fi TCP.
-* Core-native Wi-Fi STA + TCP client lifecycle management (`NetworkManager`).
-* Updating Harp time from an external UART synchronization signal.
-* Running with ESP-IDF logging and PlatformIO on ESP32-S3.
-## Current Topology
+- Harp core register map and message dispatch.
+- C-style application callbacks through `HarpCApp`.
+- USB CDC or high-speed UART host communication.
+- Wi-Fi station mode and an outbound, reconnecting TCP client.
+- Separate receive buffers for serial and TCP traffic.
+- NVS persistence for writable core and network registers marked non-volatile.
+- Harp clock receiver, repeater, and generator modes.
+- FreeRTOS-based operation with application and protocol work assignable to different cores.
+- Hardware-derived device identity from the ESP32 base MAC, with an application override.
+- Optional non-blocking Bluetooth Classic SPP logging for the original ESP32.
 
-This firmware can use two transport paths in the current board setup:
+## Repository layout
 
-* Harp protocol traffic over TinyUSB CDC.
-* Harp protocol traffic over Wi-Fi TCP (ESP32 connects outbound to a server IP/port).
-* Firmware logs go over the ESP-IDF console path.
+| Path | Purpose |
+| --- | --- |
+| `include/` | Public component headers |
+| `src/` | Core, synchronization, networking, NVS, and transport implementations |
+| `examples/esp32/` | UART example for the original ESP32 |
+| `examples/esp32s3/` | native USB example with synchronization generation |
+| `examples/esp32-bt-log/` | UART Harp transport plus Bluetooth SPP diagnostics |
+| `docs/` | Architecture, register, integration, networking, and timing documentation |
 
-On the current hardware this typically shows up as two COM ports in Windows. The COM numbers are assigned by Windows; the firmware only defines the functions.
-## Wi-Fi / TCP Control Path
+## Add the component to an ESP-IDF project
 
-Network configuration is exposed as Harp registers and can be provisioned over USB,
-then used for runtime TCP communication:
+Reference the repository root from `main/idf_component.yml`:
 
-Detailed register specification: [docs/core-network-register-extension.md](docs/core-network-register-extension.md)
-
-* `R_NET_SSID` (32): null-terminated SSID buffer.
-* `R_NET_PASSWORD` (33): null-terminated password buffer (reads are masked).
-* `R_NET_CONTROLLER_ENDPOINT` (34): server address packed as `[IPv6[16] | port_LE[2]]`. Bytes 0–15 hold the IP (IPv4-mapped IPv6 or raw IPv6); bytes 16–17 hold the TCP port in little-endian.
-* `R_NET_CONFIG` (36):
-	* bits `[1:0]` enable flags (`wifi`, `tcp`)
-	* bits `[5:2]` status bits (`cfg_valid`, `wifi_up`, `ip_ok`, `tcp_conn`)
-	* bit `6` apply
-	* bit `7` clear/disconnect
-
-Implementation notes:
-
-* `src/network_manager.cpp` initializes NVS, netif/event loop, Wi-Fi STA, and TCP reconnect logic.
-* Wi-Fi power save is disabled with `WIFI_PS_NONE` for better latency stability.
-* Reconnect races are handled defensively (`ESP_ERR_WIFI_CONN` is treated as non-fatal).
-* `src/harp_core.cpp` transmits replies over both CDC and TCP and parses inbound messages from both paths.
-## Current Implementation
-
-* `examples/minimal_platformio/src/main.cpp` initializes `HarpCore`, optionally attaches `HarpSynchronizer`, and runs the Harp loop for local development/testing.
-* `src/harp_core.cpp` implements message parsing, register access, heartbeat handling, and reply generation.
-* `src/network_manager.cpp` implements Wi-Fi event handling, TCP connect/reconnect, and status propagation via `R_NET_CONFIG`.
-* `src/harp_synchronizer.cpp` listens on a UART RX pin and updates Harp time from external sync packets.
-* `src/transport/usb_descriptors.c` defines the TinyUSB CDC descriptors used for the Harp device channel.
-## Using This Project
-
-The simplest way to work with this project is to use the dev app under `examples/minimal_platformio`, then talk to it with the Python Harp client over the Harp CDC COM port.
-
-The test scripts under `test/` are the primary examples of how to interact with the device.
-
-For end-to-end Wi-Fi/TCP validation, use `examples/minimal_platformio/test/test_harp_tcp.py`.
-The script provisions network registers over USB first, then accepts the inbound
-TCP connection from the ESP32 and runs:
-
-1. `get_info`
-2. `enable_heartbeat`
-3. `test_reply_speed`
-
-Example:
-
-```bash
-cd examples/minimal_platformio
-python test/test_harp_tcp.py --ssid <ssid> --pwd <password> --server-ip <host-ip> --server-port 9999
+```yaml
+dependencies:
+  harp_core:
+    git: https://github.com/barbaLab/harp.core.esp32.git
 ```
 
-On Windows Mobile Hotspot, the host IP is typically `192.168.137.1`.
-### Python API
+For local development, use a relative path instead of a machine-specific absolute path:
 
-The installed Python package in this workspace uses the `harp` namespace.
-
-For heartbeat tests, the current API is:
-
-* `Device.heartbeat_en(True)` to enable heartbeat events.
-* `Device.get_events()` to read queued events.
-* `Device.set_mode(OperationMode.ACTIVE)` to enter active mode when needed.
-## Building the Firmware
-
-Use PlatformIO for the ESP32-S3 board profile.
-
-```bash
-cd examples/minimal_platformio
-C:\Users\fedba\.platformio\penv\Scripts\platformio.exe run
-```
-## Flashing the Firmware
-
-```bash
-C:\Users\fedba\.platformio\penv\Scripts\platformio.exe run --target upload
+```yaml
+dependencies:
+  harp_core:
+    path: ../../harp.core.esp32
 ```
 
-If your board exposes separate COM ports, use the Harp CDC port for Python communication and the console port for logs.
-## Monitoring
+The repository itself is the component root; do not set the dependency path to `src`.
 
-```bash
-C:\Users\fedba\.platformio\penv\Scripts\platformio.exe device monitor
+Select the host backend with `idf.py menuconfig` under **Harp Core transport**. Native USB is the default on ESP32-S2/S3; UART is the default on other targets. UART defaults to port 0, TX GPIO 1, RX GPIO 3, and 921600 baud.
+
+## Minimal application structure
+
+An application supplies a register table and the callbacks declared by `HarpCApp`. A typical startup sequence is:
+
+1. initialize application hardware and reset its register values;
+2. construct and configure the `HarpCore` singleton;
+3. optionally configure synchronization and identity;
+4. call `init()`;
+5. call `run()` frequently from a dedicated task.
+
+`run()` polls synchronization state, updates the core state and heartbeat, processes TCP input, then processes USB or UART input. See [Integrating an application](docs/integrating-an-application.md) for the callback contract and a task template.
+
+## Transport behavior
+
+```mermaid
+flowchart TD
+    H["Host USB or UART"] --> C["HarpCore dispatcher"]
+    T["Outbound TCP connection"] --> C
+    C --> R["Core register handlers"]
+    C --> A["Application callbacks"]
+    R --> S["Reply to request source"]
+    A --> S
+    E["Heartbeat or app event"] --> B["Broadcast to connected transports"]
 ```
 
-The monitor should show the startup logs emitted from `examples/minimal_platformio/src/main.cpp`.
-## Developer Notes
+The TCP endpoint is configured by Harp registers 32–35. The device acts as a TCP client: it connects to the configured host rather than listening for incoming connections. TCP is raw Harp framing without encryption or authentication; use it only on a trusted network or behind an appropriate secure tunnel. Ideally, for both security and perfomance/congestion reasons, a behaviour setup using harp-TCP devices should have its own private network.
 
-### Bumping the Version
+For detailed register specification check [docs/core-network-register-extension.md](docs/core-network-register-extension.md).
 
-Version fields are tracked in the code as follows:
+## Synchronization
 
-* `HARP_PROTOCOL_VERSION_MAJOR`, `HARP_PROTOCOL_VERSION_MINOR`, `HARP_PROTOCOL_VERSION_PATCH`
-	* Tracks the Harp protocol version that this implementation most closely follows.
-	* Bump this when the protocol behavior changes.
+The synchronization module supports receiver, repeater, and generator roles. A Harp clock frame is six UART bytes at 100 kbit/s: two sync bytes followed by a little-endian seconds counter. RMT and GPIO timing are used to estimate the second boundary and `esp_timer` supplies the local microsecond time base. Hardware timestamp output remains available to application code.
 
-* Firmware/hardware version bytes in `R_VERSION` are provided at runtime from app-specific init parameters.
-	* Bump these from the application integration when firmware or hardware versions change.
-### Debugging
+Pin selection, electrical compatibility, and clock role are board responsibilities. See [Synchronization](docs/synchronization.md).
 
-The firmware uses ESP-IDF logging. `examples/minimal_platformio/src/main.cpp` emits startup logs, and `src/harp_core.cpp` contains additional debug traces around message receive and transmit paths.
+## Register documentation
 
-### Optional Synchronization
+- [Core and network register map](docs/register-map.md)
+- [Networking and persistence](docs/networking.md)
+- [Architecture and runtime behavior](docs/architecture.md)
 
-`HarpSynchronizer` can be enabled from `examples/minimal_platformio/src/main.cpp` by turning on the UART sync path and setting the correct RX pin and UART port for your hardware.
-## Tests
+Application registers begin at address 36. Addresses 32–35 are reserved by this core for networking and must not be reused by applications.
 
-The scripts in `test/` exercise the device over the Harp Python package.
+## Examples
 
-The heartbeat test currently uses:
+| Example | Target and purpose |
+| --- | --- |
+| `examples/esp32` | Original ESP32, Harp over UART0, optional receiver synchronization on UART2/GPIO2 |
+| `examples/esp32s3` | ESP32-S3, Harp over native USB, synchronization on UART1 GPIO18/17, generator enabled by default |
+| `examples/esp32-bt-log` | Original ESP32, Harp over UART and diagnostic logging over Bluetooth SPP |
 
-* `heartbeat_en(True)` to enable the heartbeat bit.
-* `get_events()` to collect heartbeat events.
+The example dependency manifests currently contain local development paths. Replace those paths with the Git dependency above or with a path valid in your checkout before building.
 
-`test/test_harp_tcp.py` additionally reports TCP round-trip latency statistics and
-can save a histogram plot for long-run comparison (`N=10000` style tests).
+## Known limitations
 
-## Latency Tuning Notes
+- Inbound message checksum and header validation are not yet enforced by the dispatcher. Do not treat malformed-input recovery as production-ready.
+- NVS persistence currently covers core and network registers, not application registers.
+- `DFU` reset requests currently perform a normal ESP restart; no firmware-update transport is entered.
+- Native USB is available only on chips with USB OTG support. The original ESP32 uses UART.
+- Network credentials are masked on Harp reads and removed from the live register buffer after application, but ordinary NVS storage is not encrypted unless the containing project enables NVS encryption.
 
-Observed during validation:
+The repository-wide documentation audit contains additional implementation findings intended for maintainers.
 
-* Dedicated/local AP setup produced the best Wi-Fi tail latency in this project.
-* `WIFI_PS_NONE` reduced worst-case spikes versus default Wi-Fi power save behavior.
-* Pinning the core protocol task to CPU1 (`examples/minimal_platformio/src/main.cpp`)
-	helped reduce contention with Wi-Fi work commonly running on CPU0.
-## References
+## Related implementations
 
-* [Harp Protocol Repo](https://github.com/harp-tech/protocol)
-* [harp Python package](https://github.com/harp-tech/pyharp)
+- [Harp core for RP2040](https://github.com/harp-tech/core.pico)
+- [Harp core for ATxmega](https://github.com/harp-tech/core.atxmega)
+- [Platform comparison](docs/platform-comparison.md)
