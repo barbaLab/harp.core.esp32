@@ -129,7 +129,7 @@ The example dependency manifests currently contain local development paths. Repl
 - Native USB is available only on chips with USB OTG support. The original ESP32 uses UART.
 - Network credentials are masked on Harp reads and removed from the live register buffer after application, but ordinary NVS storage is not encrypted unless the containing project enables NVS encryption.
 
-The repository-wide documentation audit contains additional implementation findings intended for maintainers.
+<!--The repository-wide documentation audit contains additional implementation findings intended for maintainers.-->
 
 ## Related implementations
 
