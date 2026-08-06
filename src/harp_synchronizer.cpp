@@ -353,7 +353,9 @@ void HarpSynchronizer::uart_rx_callback()
         if (self->rmt_frame_done_ && self->rmt_frame_valid_) {
             measured_duration_us = self->rmt_frame_duration_us_;
         }
-        recv_end_system_us = self->frame_start_system_us_ + measured_duration_us;
+        // recv_end_system_us is the system time when the last byte of the frame started. 
+        // If we have a valid RMT measurement, we can use it to calculate the exact end time of the frame based on when the first byte was detected.
+        recv_end_system_us = self->frame_start_system_us_ + measured_duration_us - HARP_SYNC_BYTE_US;
     }
 
     const uint64_t target_harp_us =
