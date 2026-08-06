@@ -1,7 +1,7 @@
 # ESP32, RP2040, and ATxmega core comparison
 
 > [!WARNING]  
-> This comparison was entirly AI generated and was not yet checked for accuracy.
+> This comparison was entirly AI generated and has not yet been checked for accuracy.
 > Use it at your own risk.
 
 This comparison reflects the public repositories and the ESP32 source reviewed for component version 0.1.0. The implementations share the Harp protocol model, but they are not drop-in build-system or hardware replacements.
